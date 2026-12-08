@@ -74,4 +74,4 @@ app/src/main/java/com/webapp/manager/
 
 ## 许可证
 
-本项目目前未声明开源许可证。除非仓库后续明确添加许可证文件，否则保留所有权利。
+本项目采用 [GNU General Public License v3.0](LICENSE)（仅限第 3 版）授权。
