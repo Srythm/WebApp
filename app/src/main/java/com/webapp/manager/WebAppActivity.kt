@@ -8,6 +8,9 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
+import android.widget.ProgressBar
+import android.view.Gravity
+import com.webapp.manager.webview.BrowserProfiles
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
@@ -25,6 +28,8 @@ import kotlinx.coroutines.launch
 
 class WebAppActivity : ComponentActivity() {
     private var webView: WebView? = null
+    private var cookies: CookieManager? = null
+    private var isolated = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,10 +38,15 @@ class WebAppActivity : ComponentActivity() {
             finishWithError("缺少 app_id")
             return
         }
+        setContentView(FrameLayout(this).apply {
+            addView(ProgressBar(context), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        })
         lifecycleScope.launch {
             val app = (application as WebAppManagerApplication).repository.get(appId)
             if (app == null) {
                 finishWithError("网页应用不存在")
+            } else if (app.isolatedProfile && !BrowserProfiles.supported()) {
+                finishWithError("当前 WebView 不支持独立登录，请更新后重试或在编辑页关闭独立登录")
             } else {
                 val scripts = UserScriptEngine(this@WebAppActivity).prepare(app.id, app.url, app.scripts, app.scriptMenuEnabled)
                 launch(app, scripts, savedInstanceState)
@@ -55,11 +65,23 @@ class WebAppActivity : ComponentActivity() {
         configureTaskDescription(app)
         configureWindow(app)
         val view = WebView(this).also { webView = it }
-        WebViewManager().configure(view, app, scripts) { pageTitle -> title = pageTitle ?: app.name }
+        isolated = app.isolatedProfile
+        val manager = if (isolated) {
+            try {
+                BrowserProfiles.attach(view, app.id)
+            } catch (_: RuntimeException) {
+                finishWithError("独立登录环境初始化失败，请更新系统 WebView")
+                return
+            }
+        } else CookieManager.getInstance()
+        cookies = manager
+        WebViewManager().configure(view, app, scripts, manager) { pageTitle -> title = pageTitle ?: app.name }
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         })
-        if (savedInstanceState == null) view.loadUrl(app.url) else view.restoreState(savedInstanceState)
+        if (savedInstanceState == null || savedInstanceState.getBoolean("isolated") != isolated ||
+            view.restoreState(savedInstanceState) == null
+        ) view.loadUrl(app.url)
         if (scripts.warnings.isNotEmpty()) {
             Toast.makeText(this, scripts.warnings.joinToString("\n"), Toast.LENGTH_LONG).show()
         }
@@ -94,13 +116,14 @@ class WebAppActivity : ComponentActivity() {
     private fun parseColor(value: String, fallback: Int): Int = runCatching { Color.parseColor(value) }.getOrDefault(fallback)
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("isolated", isolated)
         webView?.saveState(outState)
         super.onSaveInstanceState(outState)
     }
 
     override fun onPause() {
         webView?.onPause()
-        CookieManager.getInstance().flush()
+        cookies?.flush()
         super.onPause()
     }
 
@@ -111,6 +134,7 @@ class WebAppActivity : ComponentActivity() {
 
     override fun onDestroy() {
         webView?.apply {
+            (parent as? ViewGroup)?.removeView(this)
             stopLoading()
             clearHistory()
             removeAllViews()

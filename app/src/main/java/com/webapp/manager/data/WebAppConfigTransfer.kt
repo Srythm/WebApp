@@ -32,6 +32,7 @@ internal fun encode(webApp: WebAppEntity): ByteArray {
         put("status_color", webApp.statusBarColor)
         put("navigation_color", webApp.navigationBarColor)
         put("scripts", Converters().scriptsToJson(webApp.scripts))
+        put("isolated_profile", webApp.isolatedProfile)
         put("script_menu_enabled", webApp.scriptMenuEnabled)
     }
     return json.toString(2).toByteArray().also { require(it.size <= CONFIG_LIMIT) { "配置文件超过 8 MB" } }
@@ -63,6 +64,7 @@ internal fun decode(input: InputStream): WebAppEntity {
             .mapIndexed { index, script -> script.copy(enabled = false, order = index) },
         icon = "",
         createdTime = System.currentTimeMillis(),
+        isolatedProfile = json.optBoolean("isolated_profile", false),
         scriptMenuEnabled = json.optBoolean("script_menu_enabled", true),
     ).validated()
 }

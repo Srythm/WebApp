@@ -102,7 +102,7 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("删除 ${app.name}？") },
-            text = { Text("应用配置和脚本文件将被删除。") },
+            text = { Text("将删除应用配置和脚本，并清理独立登录数据。共享登录数据将保留。") },
             confirmButton = {
                 TextButton(onClick = { onDelete(app); pendingDelete = null }) { Text("删除") }
             },
@@ -143,7 +143,7 @@ private fun WebAppCard(
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(app.name, style = MaterialTheme.typography.titleMedium)
                 Text(app.url, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("缩放 ${app.zoom}% · 脚本 ${app.scripts.count { it.enabled }}", style = MaterialTheme.typography.bodySmall)
+                Text("缩放 ${app.zoom}% · 脚本 ${app.scripts.count { it.enabled }}" + if (app.isolatedProfile) " · 独立" else "", style = MaterialTheme.typography.bodySmall)
             }
             IconButton(onClick = onShortcut) { Icon(Icons.Default.Home, "添加桌面快捷方式") }
             IconButton(onClick = onExport) { Icon(Icons.Default.Download, "导出配置") }

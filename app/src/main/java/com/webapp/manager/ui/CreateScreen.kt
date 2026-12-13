@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.webapp.manager.webview.BrowserProfiles
 import com.webapp.manager.model.ScriptConfig
 import com.webapp.manager.model.UserAgentPreset
 
@@ -57,6 +58,7 @@ fun CreateScreen(
     var zoomExpanded by remember { mutableStateOf(false) }
     var scriptDialog by remember { mutableStateOf<ScriptConfig?>(null) }
     var creatingScript by remember { mutableStateOf(false) }
+    val supportsProfiles = remember { BrowserProfiles.supported() }
     val preset = UserAgentPreset.fromValue(state.userAgent)
 
     LaunchedEffect(state.saved) { if (state.saved) onBack() }
@@ -109,6 +111,21 @@ fun CreateScreen(
                             viewModel.updateZoom(zoom); zoomExpanded = false
                         }) }
                     }
+                }
+            }
+            item {
+                Column {
+                    if (supportsProfiles || state.isolatedProfile) {
+                        ToggleRow("独立登录环境", state.isolatedProfile, viewModel::updateIsolation)
+                    }
+                    Text(
+                        when {
+                            !supportsProfiles -> "当前 WebView 不支持独立登录。请更新系统 WebView 或关闭此选项。"
+                            state.isolatedProfile -> "单独保存 Cookie 和网站数据。切换后需重新打开应用。"
+                            else -> "与其他使用默认环境的应用共享同一网站的登录状态。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             item { ToggleRow("沉浸模式", state.immersive, viewModel::updateImmersive) }

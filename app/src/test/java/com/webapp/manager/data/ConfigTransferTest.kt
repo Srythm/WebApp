@@ -21,7 +21,8 @@ class ConfigTransferTest {
         assertEquals("https://example.org", app.url)
         assertEquals("", app.icon)
         assertFalse(app.scripts.single().enabled)
-        val exported = encode(app.copy(icon = "/local/file"))
+        val exported = encode(app.copy(icon = "/local/file", isolatedProfile = true))
+        assertTrue(decode(exported.inputStream()).isolatedProfile)
         assertFalse(JSONObject(String(exported)).has("icon"))
         assertEquals(app.scripts, decode(exported.inputStream()).scripts)
     }

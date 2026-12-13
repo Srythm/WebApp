@@ -29,6 +29,7 @@ data class EditorState(
     val navigationBarColor: String = "#000000",
     val scripts: List<ScriptConfig> = emptyList(),
     val scriptMenuEnabled: Boolean = true,
+    val isolatedProfile: Boolean = false,
     val icon: String = "",
     val createdTime: Long = System.currentTimeMillis(),
     val isNew: Boolean = true,
@@ -61,6 +62,7 @@ class WebAppEditorViewModel(
     fun updateImmersive(value: Boolean) = edit { copy(immersive = value) }
     fun updateStatusColor(value: String) = edit { copy(statusBarColor = value) }
     fun updateNavigationColor(value: String) = edit { copy(navigationBarColor = value) }
+    fun updateIsolation(value: Boolean) = edit { copy(isolatedProfile = value) }
     fun updateIcon(value: String) = edit { copy(icon = value) }
     fun updateScriptMenuEnabled(value: Boolean) = edit { copy(scriptMenuEnabled = value) }
 
@@ -131,6 +133,7 @@ private fun WebAppEntity.toEditorState() = EditorState(
     navigationBarColor = navigationBarColor,
     scripts = scripts.sortedBy { it.order },
     scriptMenuEnabled = scriptMenuEnabled,
+    isolatedProfile = isolatedProfile,
     icon = icon,
     createdTime = createdTime,
     isNew = false,
@@ -138,5 +141,5 @@ private fun WebAppEntity.toEditorState() = EditorState(
 
 private fun EditorState.toEntity() = WebAppEntity(
     id, name.trim(), url.trim(), userAgent, zoom, immersive, statusBarColor,
-    navigationBarColor, scripts.reindex(), icon, createdTime, scriptMenuEnabled,
+    navigationBarColor, scripts.reindex(), icon, createdTime, scriptMenuEnabled, isolatedProfile,
 )

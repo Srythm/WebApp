@@ -2,6 +2,7 @@ package com.webapp.manager.ui
 
 import android.app.Application
 import android.net.Uri
+import com.webapp.manager.webview.BrowserProfiles
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.webapp.manager.WebAppManagerApplication
@@ -23,12 +24,14 @@ class WebAppListViewModel(application: Application) : AndroidViewModel(applicati
     val message = _message.asStateFlow()
 
     init {
+        BrowserProfiles.retryPending(application)
         viewModelScope.launch { repository.refreshMissingIcons() }
     }
 
     fun delete(webApp: WebAppEntity) {
         viewModelScope.launch {
             runCatching { repository.delete(webApp) }
+                .onSuccess { BrowserProfiles.remove(getApplication(), webApp.id) }
                 .onFailure { _message.value = it.message ?: "删除失败" }
         }
     }

@@ -19,4 +19,5 @@ data class WebAppEntity(
     val icon: String,
     @ColumnInfo(name = "created_time") val createdTime: Long,
     @ColumnInfo(name = "script_menu_enabled", defaultValue = "1") val scriptMenuEnabled: Boolean = true,
+    @ColumnInfo(name = "isolated_profile", defaultValue = "0") val isolatedProfile: Boolean = false,
 )
