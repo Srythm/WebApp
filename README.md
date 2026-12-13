@@ -91,6 +91,19 @@ node --test tools/*.test.mjs
 
 完整测试建议使用 Node.js 24。没有 Node.js 时，JUnit 会跳过生成脚本的运行测试。单独的 Node 测试使用 SQLite 执行项目的实际迁移和图标更新语句。设备验收时应覆盖两个同站账号、独立与共享模式切换、屏幕旋转、软键盘和系统栏。
 
+## 设备测试和签名
+
+调试包使用 `com.webapp.manager.debug`，可以和正式包 `com.webapp.manager` 同时安装。连接测试设备后执行 `.\gradlew.bat connectedDebugAndroidTest`，可验证配置管理、网页启动、脚本运行和独立登录保护。
+
+在 Windows PowerShell 7 中配置 `JAVA_HOME` 和 `ANDROID_HOME`，安装 SDK 36 和 Build Tools 36.0.0 后，可按以下步骤构建和签名。
+
+```powershell
+.\gradlew.bat testReleaseUnitTest lintRelease assembleRelease
+.\tools\Sign-Release.ps1
+```
+
+首次创建独立签名身份时才使用 `-CreateKey`。脚本从用户目录下的 `.android/WebAppManager` 读取 PKCS#12 密钥和当前 Windows 用户的 DPAPI 加密口令。正式更新必须使用原密钥。请将密钥及可恢复的口令分别做加密备份，单独复制 DPAPI 文件到另一台电脑无法保证恢复。切勿将密钥、口令或其备份提交到仓库。
+
 ## 许可证
 
 本项目采用 [GNU General Public License v3.0](LICENSE)（仅限第 3 版）授权。
