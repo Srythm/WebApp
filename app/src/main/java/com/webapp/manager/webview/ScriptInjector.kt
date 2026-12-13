@@ -1,6 +1,5 @@
 package com.webapp.manager.webview
 
-import android.util.Log
 import android.webkit.WebView
 import com.webapp.manager.model.ScriptConfig
 import org.json.JSONObject
@@ -11,13 +10,9 @@ class ScriptInjector {
             .filter { it.enabled }
             .sortedBy { it.order }
             .forEach { script ->
-                webView.evaluateJavascript(buildInjectionScript(script)) { result ->
-                    Log.d(TAG, "Script '${script.name}' result: $result")
-                }
+                webView.evaluateJavascript(buildInjectionScript(script), null)
             }
     }
-
-    companion object { private const val TAG = "WebAppScriptInjector" }
 }
 
 internal fun buildBrowserZoomScript(zoom: Int): String {
