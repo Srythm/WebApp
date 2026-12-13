@@ -1,5 +1,7 @@
 package com.webapp.manager.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -13,5 +15,10 @@ private val colors = lightColorScheme(
 
 @Composable
 fun WebAppManagerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, content = content)
+    val scheme = if (isSystemInDarkTheme()) darkColorScheme(
+        primary = Color(0xFFBBC3FF),
+        secondary = Color(0xFFC3C5E1),
+        tertiary = Color(0xFF71DBAC),
+    ) else colors
+    MaterialTheme(colorScheme = scheme, content = content)
 }

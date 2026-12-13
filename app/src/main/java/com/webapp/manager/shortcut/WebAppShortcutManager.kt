@@ -2,6 +2,7 @@ package com.webapp.manager.shortcut
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.net.toUri
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
@@ -16,7 +17,7 @@ class WebAppShortcutManager(private val context: Context) {
         if (!manager.isRequestPinShortcutSupported) return false
         val launchIntent = Intent(context, WebAppActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = android.net.Uri.parse("webapp-manager://launch/${app.id}")
+            data = "webapp-manager://launch/${app.id}".toUri()
             putExtra(WebAppActivity.EXTRA_APP_ID, app.id)
             flags = Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
         }

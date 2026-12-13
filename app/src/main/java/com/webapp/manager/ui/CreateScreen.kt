@@ -154,7 +154,7 @@ fun CreateScreen(
             items(state.scripts.sortedBy { it.order }, key = { it.id }) { script ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Switch(script.enabled, { viewModel.editScript(script.copy(enabled = it)) })
-                    Text(script.name, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    Text(script.name, modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     IconButton(onClick = { viewModel.moveScript(script.id, -1) }, enabled = script.order > 0) { Icon(Icons.Default.ArrowUpward, "上移") }
                     IconButton(onClick = { viewModel.moveScript(script.id, 1) }, enabled = script.order < state.scripts.lastIndex) { Icon(Icons.Default.ArrowDownward, "下移") }
                     IconButton(onClick = { scriptDialog = script }) { Icon(Icons.Default.Edit, "编辑") }
@@ -236,7 +236,7 @@ private fun ScriptEditorDialog(
                     enabled = !downloading,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("支持 HTTP/HTTPS，下载后自动读取 @name，最大 10 MB。", style = MaterialTheme.typography.bodySmall)
+                Text("下载后自动读取 @name。每个应用的脚本数据合计最多 1.5 MB。", style = MaterialTheme.typography.bodySmall)
                 downloadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } else {
                 OutlinedTextField(name, { name = it }, label = { Text("脚本名称") }, modifier = Modifier.fillMaxWidth())

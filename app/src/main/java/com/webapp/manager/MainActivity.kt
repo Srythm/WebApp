@@ -1,9 +1,11 @@
 package com.webapp.manager
 
 import android.content.Intent
+import androidx.core.net.toUri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
@@ -30,6 +32,7 @@ import com.webapp.manager.ui.theme.WebAppManagerTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
             WebAppManagerTheme {
                 val navController = rememberNavController()
@@ -90,7 +93,7 @@ class MainActivity : ComponentActivity() {
     private fun launchWebApp(id: String) {
         startActivity(Intent(this, WebAppActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = android.net.Uri.parse("webapp-manager://launch/$id")
+            data = "webapp-manager://launch/$id".toUri()
             putExtra(WebAppActivity.EXTRA_APP_ID, id)
             flags = Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
         })

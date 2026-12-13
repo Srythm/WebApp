@@ -3,6 +3,7 @@ package com.webapp.manager.icon
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.core.graphics.scale
 import com.webapp.manager.data.WebAppEntity
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -64,9 +65,17 @@ class WebAppIconManager(context: Context) {
         return try {
             if (connection.responseCode !in 200..299) return null
             val bytes = readLimited(connection, MAX_ICON_BYTES)
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            if (options.outWidth <= 0 || options.outHeight <= 0) return null
+            options.inJustDecodeBounds = false
+            options.inSampleSize = 1
+            while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > ICON_SIZE * 2) {
+                options.inSampleSize *= 2
+            }
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
             if (decoded.width == ICON_SIZE && decoded.height == ICON_SIZE) decoded else {
-                Bitmap.createScaledBitmap(decoded, ICON_SIZE, ICON_SIZE, true).also { decoded.recycle() }
+                decoded.scale(ICON_SIZE, ICON_SIZE, true).also { decoded.recycle() }
             }
         } finally {
             connection.disconnect()
