@@ -23,6 +23,9 @@ interface WebAppDao {
     @Upsert
     suspend fun upsert(webApp: WebAppEntity)
 
+    @Query("UPDATE web_apps SET icon = :newIcon WHERE id = :id AND url = :url AND icon = :oldIcon")
+    suspend fun updateIconIfUnchanged(id: String, url: String, oldIcon: String, newIcon: String): Int
+
     @Delete
     suspend fun delete(webApp: WebAppEntity)
 }

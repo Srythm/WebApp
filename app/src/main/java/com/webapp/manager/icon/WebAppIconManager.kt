@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.UUID
 
 class WebAppIconManager(context: Context) {
     private val iconDirectory = File(context.filesDir, "icons")
@@ -17,15 +18,22 @@ class WebAppIconManager(context: Context) {
         if (existing?.isFile == true && existing.length() > 0) return webApp
         val bitmap = runCatching { downloadSiteIcon(webApp.url) }.getOrNull() ?: return webApp
         iconDirectory.mkdirs()
-        val iconFile = File(iconDirectory, "${safeName(webApp.id)}.png")
-        iconFile.outputStream().use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) }
-        bitmap.recycle()
+        val iconFile = File(iconDirectory, "${safeName(webApp.id)}-${UUID.randomUUID()}.png")
+        try {
+            iconFile.outputStream().use { output -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) }
+        } catch (failure: Exception) {
+            iconFile.delete()
+            throw failure
+        } finally {
+            bitmap.recycle()
+        }
         return webApp.copy(icon = iconFile.absolutePath)
     }
 
     fun delete(webApp: WebAppEntity) {
         webApp.icon.takeIf { it.isNotBlank() }?.let(::File)?.takeIf {
-            it.parentFile?.absolutePath == iconDirectory.absolutePath
+            it.parentFile?.absolutePath == iconDirectory.absolutePath &&
+                (it.name == "${safeName(webApp.id)}.png" || it.name.startsWith("${safeName(webApp.id)}-"))
         }?.delete()
     }
 
