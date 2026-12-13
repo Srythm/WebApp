@@ -2,6 +2,14 @@
 
 WebApp Manager 是一个面向 Android 的本地 Web 应用管理器。它可以把网站保存为相互独立的 Web 应用，分别配置显示方式、浏览器标识和用户脚本，并为每个应用创建带网站图标的桌面快捷方式。
 
+## 1.1.0 升级说明
+
+- 首页支持按名称或网址搜索，管理界面跟随系统深色模式。快捷方式、导出和删除位于每张卡片的更多菜单。
+- 编辑页可选“独立登录环境”。启用后重新打开应用，每个应用使用独立 WebView Profile。旧配置默认继续使用共享环境。切换环境不会迁移或删除原会话。设备不支持独立环境时，已启用隔离的应用会提示并停止启动。
+- 删除应用时会尝试清理独立环境。如果该环境仍在使用，下次冷启动管理器时重试。共享环境的数据保留。
+- 图标在后台下载，下载结果只更新对应记录的图标字段。Room 保存脚本正文，编辑保存时清理旧版重复的脚本文件。
+- 旧版 GM 设置可能由多个脚本共用。新版按应用和脚本分别存储，保留旧键但不自动复制，部分脚本需要重新设置。
+
 ## 主要功能
 
 - 创建、编辑、删除和导入导出 Web 应用配置
@@ -60,6 +68,14 @@ app/src/main/java/com/webapp/manager/
 
 应用使用 Kotlin、Jetpack Compose、AndroidX WebKit、Room、Coroutines 和 Material 3 构建。Room schema 保存在 `app/schemas`，用于记录和校验数据库版本变化。
 
+## 配置和脚本
+
+- 配置仍使用版本 1 的 JSON 格式，新增可选的 `isolated_profile`。导出不包含登录数据、本机图标路径、GM 设置和下载的依赖。导入后重新获取网站图标，所有导入脚本默认关闭。
+- 配置文件最大 8 MiB。每个应用的脚本 JSON 合计上限为 1.5 MiB，名称、网址、UA 和图标路径合计上限为 64 KiB。超过限制时会提示错误，不会截断保存。
+- 未声明 `@match` 或 `@include` 的脚本仅在与起始网址同源的 HTTP(S) 页面运行。支持常见的 `@match` 和 `@exclude-match` 主机与路径模式、`@include` 和 `@exclude` 的星号通配符，以及 `@noframes`。排除规则优先，不支持正则表达式规则。
+- 每个脚本最多 16 个 `@require` 依赖，依赖内容合计上限 10 MiB。依赖加载失败会跳过该脚本并提示。旧 WebView 若无法提前注入，将延至页面加载完成后执行脚本和缩放。
+- GM 接口属于兼容实现。存储使用当前来源的 localStorage，脚本与网页共享 JavaScript 环境。网络请求受页面的跨域限制。
+
 ## 安全说明
 
 下载的用户脚本会在目标网页中执行，并可访问页面内容。请只添加来源可信且内容经过检查的脚本。脚本链接和 `@require` 依赖目前仅接受 HTTP(S) 地址。
@@ -69,8 +85,11 @@ app/src/main/java/com/webapp/manager/
 运行本地单元测试：
 
 ```powershell
-.\gradlew.bat testDebugUnitTest
+.\gradlew.bat testDebugUnitTest lintDebug assembleDebug
+node --test tools/*.test.mjs
 ```
+
+完整测试建议使用 Node.js 24。没有 Node.js 时，JUnit 会跳过生成脚本的运行测试。单独的 Node 测试使用 SQLite 执行项目的实际迁移和图标更新语句。设备验收时应覆盖两个同站账号、独立与共享模式切换、屏幕旋转、软键盘和系统栏。
 
 ## 许可证
 
