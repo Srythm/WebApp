@@ -52,7 +52,7 @@ class UserScriptEngine(context: Context) {
             val prepared = script.copy(content = buildString {
                 appendLine(buildScopeGuard(metadata, appUrl))
                 appendLine(buildCompatibilityPrelude(appId, script, scriptMenuEnabled))
-                dependencies.forEach { appendLine(it) }
+                dependencies.forEach { appendLine(it); appendLine(";") }
                 appendLine(normalizedSource)
             })
             if (metadata.runAt == "document-start") start += prepared else end += prepared

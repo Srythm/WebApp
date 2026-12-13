@@ -33,6 +33,7 @@ class ConfigTransferTest {
         }
         assertThrows(IllegalArgumentException::class.java) { read(input().put("zoom", 201)) }
         assertThrows(IllegalArgumentException::class.java) { read(input().put("status_color", "#xyz")) }
+        assertThrows(IllegalArgumentException::class.java) { read(input().put("ua", "x".repeat(65536))) }
         assertThrows(org.json.JSONException::class.java) { read(input().put("scripts", "oops")) }
         assertThrows(IllegalArgumentException::class.java) { decode(ByteArray(8388609).inputStream()) }
     }

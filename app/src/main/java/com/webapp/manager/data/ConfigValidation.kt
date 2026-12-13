@@ -18,6 +18,8 @@ internal fun WebAppEntity.validated(): WebAppEntity {
     }.getOrNull()
     require(uri != null && uri.scheme?.lowercase() in setOf("https", "http") &&
         uri.rawUserInfo == null && !uri.host.isNullOrBlank() && uri.port <= 65535) { "请输入有效的 HTTP(S) 网址" }
+    val metadataBytes = listOf(name, url, userAgent, icon).sumOf { it.toByteArray().size }
+    require(metadataBytes <= 64 * 1024) { "名称、网址、UA 和图标路径合计不能超过 64 KB" }
     require(color.matches(statusBarColor) && color.matches(navigationBarColor)) { "颜色格式应为 #RRGGBB" }
     require(zoom in 50..200) { "缩放比例应为 50% 到 200%" }
     require(scripts.map { it.id }.distinct().size == scripts.size &&
