@@ -45,14 +45,14 @@ internal fun buildBrowserZoomScript(zoom: Int): String {
             const meta = document.querySelector('meta[name="viewport" i]');
             if (meta) applyViewportZoom(meta);
           };
-          new MutationObserver(findViewport).observe(document.documentElement, {
+          new MutationObserver(findViewport).observe(document, {
             subtree: true,
             childList: true,
             attributes: true,
             attributeFilter: ['content']
           });
           findViewport();
-          addEventListener('DOMContentLoaded', () => {
+          const finish = () => {
             findViewport();
             if (!viewportApplied && factor !== 1) {
               const style = document.createElement('style');
@@ -61,7 +61,9 @@ internal fun buildBrowserZoomScript(zoom: Int): String {
               (document.head || document.documentElement).appendChild(style);
               console.info('[WebApp Manager] browser zoom CSS fallback:', '${zoom}%');
             }
-          }, { once: true });
+          };
+          if (document.readyState === 'loading') addEventListener('DOMContentLoaded', finish, { once: true });
+          else finish();
           if (factor === 1) {
             console.info('[WebApp Manager] browser zoom:', '100%');
           }
@@ -72,17 +74,16 @@ internal fun buildBrowserZoomScript(zoom: Int): String {
 internal fun buildInjectionScript(script: ScriptConfig): String {
     val quotedName = JSONObject.quote(script.name)
     return """
-        (function() {
-          try {
-            (function() {
-        ${script.content.prependIndent("      ")}
-            }).call(window);
-            console.info('[WebApp Manager] script executed:', $quotedName);
-            return 'ok';
-          } catch (error) {
-            console.error('[WebApp Manager] script failed:', $quotedName, error);
-            return 'error: ' + String(error);
-          }
-        })();
-    """.trimIndent()
+(function() {
+  try {
+    (function() {
+${script.content}
+    }).call(window);
+    return 'ok';
+  } catch (error) {
+    console.error('[WebApp Manager] script failed:', $quotedName, error);
+    return 'error: ' + String(error);
+  }
+})();
+""".trim()
 }

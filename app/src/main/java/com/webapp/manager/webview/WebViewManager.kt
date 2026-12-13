@@ -39,7 +39,8 @@ class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
         }
-        installDocumentStartScripts(webView, app, scripts)
+        val earlyInjection = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (earlyInjection) installDocumentStartScripts(webView, app, scripts)
         webView.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView?, title: String?) { onTitleChanged(title) }
 
@@ -62,6 +63,10 @@ class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                if (!earlyInjection) {
+                    view.evaluateJavascript(buildBrowserZoomScript(app.zoom), null)
+                    injector.inject(view, scripts.documentStart)
+                }
                 injector.inject(view, scripts.documentEnd)
                 view.evaluateJavascript(
                     "JSON.stringify({innerWidth:innerWidth,clientWidth:document.documentElement.clientWidth,visualWidth:visualViewport&&visualViewport.width,visualScale:visualViewport&&visualViewport.scale,cssZoom:getComputedStyle(document.documentElement).zoom})",
@@ -73,10 +78,6 @@ class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
     }
 
     private fun installDocumentStartScripts(webView: WebView, app: WebAppEntity, scripts: PreparedScripts) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            Log.w("WebAppRuntime", "Document-start injection is not supported by this WebView")
-            return
-        }
         WebViewCompat.addDocumentStartJavaScript(webView, buildBrowserZoomScript(app.zoom), setOf("*"))
         scripts.documentStart.forEach { script ->
             WebViewCompat.addDocumentStartJavaScript(webView, buildInjectionScript(script), setOf("*"))

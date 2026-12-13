@@ -38,7 +38,7 @@ class WebAppActivity : ComponentActivity() {
             if (app == null) {
                 finishWithError("网页应用不存在")
             } else {
-                val scripts = UserScriptEngine(this@WebAppActivity).prepare(app.scripts, app.scriptMenuEnabled)
+                val scripts = UserScriptEngine(this@WebAppActivity).prepare(app.id, app.url, app.scripts, app.scriptMenuEnabled)
                 launch(app, scripts, savedInstanceState)
             }
         }
