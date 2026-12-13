@@ -4,12 +4,17 @@ import android.app.ActivityManager
 import android.graphics.Color
 import android.os.Bundle
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
 import android.widget.ProgressBar
 import android.view.Gravity
+import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.toColorInt
 import com.webapp.manager.webview.BrowserProfiles
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -63,7 +68,6 @@ class WebAppActivity : ComponentActivity() {
     private fun launch(app: WebAppEntity, scripts: PreparedScripts, savedInstanceState: Bundle?) {
         title = app.name
         configureTaskDescription(app)
-        configureWindow(app)
         val view = WebView(this).also { webView = it }
         isolated = app.isolatedProfile
         val manager = if (isolated) {
@@ -76,9 +80,10 @@ class WebAppActivity : ComponentActivity() {
         } else CookieManager.getInstance()
         cookies = manager
         WebViewManager().configure(view, app, scripts, manager) { pageTitle -> title = pageTitle ?: app.name }
-        setContentView(FrameLayout(this).apply {
-            addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        })
+        val root = FrameLayout(this)
+        root.addView(view, FrameLayout.LayoutParams(-1, -1))
+        configureWindow(root, app)
+        setContentView(root)
         if (savedInstanceState == null || savedInstanceState.getBoolean("isolated") != isolated ||
             view.restoreState(savedInstanceState) == null
         ) view.loadUrl(app.url)
@@ -100,11 +105,34 @@ class WebAppActivity : ComponentActivity() {
         )
     }
 
-    private fun configureWindow(app: WebAppEntity) {
-        window.statusBarColor = parseColor(app.statusBarColor, Color.rgb(63, 81, 181))
-        window.navigationBarColor = parseColor(app.navigationBarColor, Color.BLACK)
-        WindowCompat.setDecorFitsSystemWindows(window, !app.immersive)
+    @Suppress("DEPRECATION")
+    private fun configureWindow(root: FrameLayout, app: WebAppEntity) {
+        val status = parseColor(app.statusBarColor, Color.rgb(63, 81, 181))
+        val navigation = parseColor(app.navigationBarColor, Color.BLACK)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+        }
         val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = ColorUtils.calculateLuminance(status) > 0.5
+        controller.isAppearanceLightNavigationBars = ColorUtils.calculateLuminance(navigation) > 0.5
+        val content = root.getChildAt(0)
+        root.setBackgroundColor(navigation)
+        val statusArea = View(this).apply { setBackgroundColor(status) }
+        root.addView(statusArea, FrameLayout.LayoutParams(-1, 0))
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val top = if (app.immersive) 0 else bars.top
+            statusArea.layoutParams = statusArea.layoutParams.apply { height = top }
+            content.layoutParams = (content.layoutParams as FrameLayout.LayoutParams).apply {
+                if (app.immersive) setMargins(0, 0, 0, keyboard)
+                else setMargins(bars.left, top, bars.right, maxOf(bars.bottom, keyboard))
+            }
+            WindowInsetsCompat.CONSUMED
+        }
         if (app.immersive) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -113,7 +141,7 @@ class WebAppActivity : ComponentActivity() {
         }
     }
 
-    private fun parseColor(value: String, fallback: Int): Int = runCatching { Color.parseColor(value) }.getOrDefault(fallback)
+    private fun parseColor(value: String, fallback: Int): Int = runCatching { value.toColorInt() }.getOrDefault(fallback)
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("isolated", isolated)

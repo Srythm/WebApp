@@ -36,8 +36,7 @@ class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
         }
-        val earlyInjection = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-        if (earlyInjection) installDocumentStartScripts(webView, app, scripts)
+        val earlyInjection = installDocumentStartScripts(webView, app, scripts)
         webView.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView?, title: String?) { onTitleChanged(title) }
         }
@@ -55,10 +54,12 @@ class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
         webView.setInitialScale(100)
     }
 
-    private fun installDocumentStartScripts(webView: WebView, app: WebAppEntity, scripts: PreparedScripts) {
+    private fun installDocumentStartScripts(webView: WebView, app: WebAppEntity, scripts: PreparedScripts): Boolean {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
         WebViewCompat.addDocumentStartJavaScript(webView, buildBrowserZoomScript(app.zoom), setOf("*"))
         scripts.documentStart.forEach { script ->
             WebViewCompat.addDocumentStartJavaScript(webView, buildInjectionScript(script), setOf("*"))
         }
+        return true
     }
 }
