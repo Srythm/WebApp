@@ -2,6 +2,7 @@ package com.webapp.manager
 
 import android.app.ActivityManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -111,7 +112,11 @@ class WebAppActivity : ComponentActivity() {
         val navigation = parseColor(app.navigationBarColor, Color.BLACK)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        if (android.os.Build.VERSION.SDK_INT < 35) {
+        if (app.immersive && Build.VERSION.SDK_INT >= 29) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = Color.TRANSPARENT
             window.navigationBarColor = Color.TRANSPARENT
         }
@@ -133,12 +138,8 @@ class WebAppActivity : ComponentActivity() {
             }
             WindowInsetsCompat.CONSUMED
         }
-        if (app.immersive) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
-        }
+        // Immersive mode changes content margins only. Both bars stay visible.
+        controller.show(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun parseColor(value: String, fallback: Int): Int = runCatching { value.toColorInt() }.getOrDefault(fallback)

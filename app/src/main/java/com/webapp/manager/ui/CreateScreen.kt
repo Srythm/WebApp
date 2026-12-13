@@ -128,7 +128,15 @@ fun CreateScreen(
                     )
                 }
             }
-            item { ToggleRow("沉浸模式", state.immersive, viewModel::updateImmersive) }
+            item {
+                Column {
+                    ToggleRow("沉浸模式", state.immersive, viewModel::updateImmersive)
+                    Text(
+                        "开启后网页延伸至透明的状态栏和导航栏下方。系统栏保持可见，下方颜色仅决定图标明暗。",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             item {
                 OutlinedTextField(state.statusBarColor, viewModel::updateStatusColor, label = { Text("状态栏颜色 (#RRGGBB)") }, modifier = Modifier.fillMaxWidth())
             }

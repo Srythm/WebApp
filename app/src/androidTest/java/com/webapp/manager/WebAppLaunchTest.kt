@@ -2,7 +2,11 @@ package com.webapp.manager
 
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.view.ViewGroup
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.webkit.WebView
 import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
@@ -46,8 +50,10 @@ class WebAppLaunchTest {
 
     @Test fun isolatedAppNeverFallsBackToSharedProfile() = verifyLaunch(true)
 
-    private fun verifyLaunch(isolated: Boolean) {
-        val record = config.copy(isolatedProfile = isolated)
+    @Test fun immersiveContentExtendsBehindVisibleBars() = verifyLaunch(false, immersive = true)
+
+    private fun verifyLaunch(isolated: Boolean, immersive: Boolean = false) {
+        val record = config.copy(isolatedProfile = isolated, immersive = immersive)
         runBlocking { app.repository.save(record) }
         val intent = Intent(app, WebAppActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
@@ -69,13 +75,65 @@ class WebAppLaunchTest {
                             ready = true
                         }
                     }
-                    if (ready) return
+                    if (ready) {
+                        // Wait for the window transition before checking the final bar visibility.
+                        Thread.sleep(600)
+                        scenario.onActivity { activity -> assertBarLayout(activity, immersive) }
+                        return
+                    }
                     Thread.sleep(100)
                 }
                 fail("Unexpected launch state: ${scenario.state}, isolated=$isolated")
             }
         } finally {
             runBlocking { app.repository.delete(record) }
+        }
+    }
+
+    private fun assertBarLayout(activity: WebAppActivity, immersive: Boolean) {
+        val decor = activity.window.decorView as ViewGroup
+        val view = decor.descendants.filterIsInstance<WebView>().first()
+        val insets = requireNotNull(ViewCompat.getRootWindowInsets(decor))
+        val status = WindowInsetsCompat.Type.statusBars()
+        val navigation = WindowInsetsCompat.Type.navigationBars()
+        val system = status or navigation or WindowInsetsCompat.Type.displayCutout()
+        val bounds = insets.getInsetsIgnoringVisibility(system)
+        val pos = IntArray(2)
+        view.getLocationInWindow(pos)
+        Log.i("WebAppDeviceTest", "immersive=$immersive, window=${decor.width}x${decor.height}, " +
+            "view=${view.width}x${view.height} at ${pos.toList()}, bars=$bounds, " +
+            "status=${insets.isVisible(status)}, navigation=${insets.isVisible(navigation)}")
+        for (type in listOf(status, navigation)) {
+            if (insets.getInsetsIgnoringVisibility(type) != Insets.NONE) {
+                assertTrue("System bar $type hidden", insets.isVisible(type))
+            }
+        }
+        val expected = if (immersive) Insets.NONE else bounds
+        assertEquals(expected.left, pos[0])
+        assertEquals(expected.top, pos[1])
+        assertEquals(decor.width - expected.right, pos[0] + view.width)
+        assertEquals(decor.height - expected.bottom, pos[1] + view.height)
+
+        // Some emulators render navigation buttons in the host window. Exercise both
+        // a bottom navigation bar and an open keyboard without changing device settings.
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val root = view.parent as ViewGroup
+            val simulated = WindowInsetsCompat.Builder()
+                .setInsets(status, Insets.of(0, 42, 0, 0))
+                .setInsets(navigation, Insets.of(0, 0, 0, 96))
+                .setVisible(status or navigation, true)
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(root, simulated)
+            val params = view.layoutParams as ViewGroup.MarginLayoutParams
+            assertEquals(if (immersive) 0 else 42, params.topMargin)
+            assertEquals(if (immersive) 0 else 96, params.bottomMargin)
+            val keyboard = WindowInsetsCompat.Builder(simulated)
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 420))
+                .setVisible(WindowInsetsCompat.Type.ime(), true)
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(root, keyboard)
+            assertEquals(420, (view.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin)
+            ViewCompat.dispatchApplyWindowInsets(root, insets)
         }
     }
 }
