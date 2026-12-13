@@ -103,24 +103,10 @@ class WebAppEditorViewModel(
 
     fun save() {
         val current = _state.value
-        val normalizedUrl = current.url.trim().let {
-            if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it"
-        }
-        if (current.name.isBlank()) {
-            _state.update { it.copy(error = "名称不能为空") }
-            return
-        }
-        if (!android.util.Patterns.WEB_URL.matcher(normalizedUrl).matches()) {
-            _state.update { it.copy(error = "请输入有效网址") }
-            return
-        }
-        if (!COLOR_REGEX.matches(current.statusBarColor) || !COLOR_REGEX.matches(current.navigationBarColor)) {
-            _state.update { it.copy(error = "颜色格式应为 #RRGGBB") }
-            return
-        }
+        if (current.saving || current.loading) return
         viewModelScope.launch {
-            _state.update { it.copy(saving = true, error = null, url = normalizedUrl) }
-            runCatching { repository.save(_state.value.toEntity()) }
+            _state.update { it.copy(saving = true, error = null) }
+            runCatching { repository.save(current.toEntity()) }
                 .onSuccess { _state.update { it.copy(saving = false, saved = true) } }
                 .onFailure { error -> _state.update { it.copy(saving = false, error = error.message ?: "保存失败") } }
         }
@@ -130,7 +116,6 @@ class WebAppEditorViewModel(
         it.block().copy(error = null, saved = false)
     }
 
-    companion object { private val COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$") }
 }
 
 private fun List<ScriptConfig>.reindex() = mapIndexed { index, script -> script.copy(order = index) }

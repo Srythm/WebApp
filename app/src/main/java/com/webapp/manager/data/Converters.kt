@@ -20,9 +20,11 @@ class Converters {
     }.toString()
 
     @TypeConverter
-    fun jsonToScripts(json: String): List<ScriptConfig> = runCatching {
+    fun jsonToScripts(json: String): List<ScriptConfig> = runCatching { parseScripts(json) }.getOrDefault(emptyList())
+
+    fun parseScripts(json: String): List<ScriptConfig> {
         val array = JSONArray(json)
-        List(array.length()) { index ->
+        return List(array.length()) { index ->
             val item = array.getJSONObject(index)
             ScriptConfig(
                 id = item.getString("id"),
@@ -32,5 +34,5 @@ class Converters {
                 order = item.optInt("order", index),
             )
         }.sortedBy { it.order }
-    }.getOrDefault(emptyList())
+    }
 }

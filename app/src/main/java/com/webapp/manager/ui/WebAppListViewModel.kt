@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class WebAppListViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = (application as WebAppManagerApplication).repository
@@ -25,12 +27,15 @@ class WebAppListViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun delete(webApp: WebAppEntity) {
-        viewModelScope.launch { repository.delete(webApp) }
+        viewModelScope.launch {
+            runCatching { repository.delete(webApp) }
+                .onFailure { _message.value = it.message ?: "删除失败" }
+        }
     }
 
     fun export(webApp: WebAppEntity, destination: Uri) {
         viewModelScope.launch {
-            runCatching { transfer.export(webApp, destination) }
+            runCatching { withContext(Dispatchers.IO) { transfer.export(webApp, destination) } }
                 .onSuccess { _message.value = "已导出 ${webApp.name}" }
                 .onFailure { _message.value = it.message ?: "导出失败" }
         }
@@ -38,8 +43,13 @@ class WebAppListViewModel(application: Application) : AndroidViewModel(applicati
 
     fun import(source: Uri) {
         viewModelScope.launch {
-            runCatching { transfer.import(source) }
-                .onSuccess { repository.save(it); _message.value = "已导入 ${it.name}" }
+            runCatching {
+                val app = withContext(Dispatchers.IO) { transfer.import(source) }
+                repository.save(app)
+                app
+            }.onSuccess {
+                _message.value = "已导入 ${it.name}" + if (it.scripts.isEmpty()) "" else "，脚本已关闭，请检查后启用"
+            }
                 .onFailure { _message.value = it.message ?: "导入失败" }
         }
     }

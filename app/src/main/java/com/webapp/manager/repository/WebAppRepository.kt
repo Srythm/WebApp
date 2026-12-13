@@ -2,6 +2,7 @@ package com.webapp.manager.repository
 
 import com.webapp.manager.data.WebAppDao
 import com.webapp.manager.data.WebAppEntity
+import com.webapp.manager.data.validated
 import com.webapp.manager.script.ScriptManager
 import com.webapp.manager.icon.WebAppIconManager
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,8 @@ class WebAppRepository(
     fun observe(id: String): Flow<WebAppEntity?> = dao.observeById(id)
     suspend fun get(id: String): WebAppEntity? = dao.getById(id)
 
-    suspend fun save(webApp: WebAppEntity) = withContext(Dispatchers.IO) {
+    suspend fun save(input: WebAppEntity) = withContext(Dispatchers.IO) {
+        val webApp = input.validated()
         val previous = dao.getById(webApp.id)
         val saved = if (previous != null && previous.url != webApp.url && previous.icon == webApp.icon) {
             webApp.copy(icon = "")

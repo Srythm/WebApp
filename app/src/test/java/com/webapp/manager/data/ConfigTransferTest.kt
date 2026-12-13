@@ -1,0 +1,38 @@
+package com.webapp.manager.data
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ConfigTransferTest {
+    private fun input() = JSONObject().apply {
+        put("format", "webapp-manager-config")
+        put("version", 1)
+        put("name", "Example")
+        put("url", "example.org")
+        put("icon", "/private/file")
+        put("scripts", """[{"id":"a","name":"test","content":"alert(1)","enabled":true}]""")
+    }
+
+    private fun read(json: JSONObject) = decode(json.toString().byteInputStream())
+
+    @Test fun importedScriptsAreDisabledAndPrivatePathsAreIgnored() {
+        val app = read(input())
+        assertEquals("https://example.org", app.url)
+        assertEquals("", app.icon)
+        assertFalse(app.scripts.single().enabled)
+        val exported = encode(app.copy(icon = "/local/file"))
+        assertFalse(JSONObject(String(exported)).has("icon"))
+        assertEquals(app.scripts, decode(exported.inputStream()).scripts)
+    }
+
+    @Test fun rejectsInvalidData() {
+        for (url in listOf("file:///tmp/test", "javascript:alert(1)", "https://", "https://x:99999")) {
+            assertThrows(IllegalArgumentException::class.java) { read(input().put("url", url)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { read(input().put("zoom", 201)) }
+        assertThrows(IllegalArgumentException::class.java) { read(input().put("status_color", "#xyz")) }
+        assertThrows(org.json.JSONException::class.java) { read(input().put("scripts", "oops")) }
+        assertThrows(IllegalArgumentException::class.java) { decode(ByteArray(8388609).inputStream()) }
+    }
+}
