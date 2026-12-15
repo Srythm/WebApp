@@ -2,12 +2,19 @@ package com.webapp.manager
 
 import android.content.Intent
 import android.net.Uri
+import android.app.Activity
+import android.app.Instrumentation
+import androidx.test.platform.app.InstrumentationRegistry
 import com.webapp.manager.webview.httpsOrigin
 import com.webapp.manager.webview.externalAction
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.PermissionRequest
 import androidx.core.view.descendants
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,9 +39,10 @@ class BrowserEventsTest {
     private lateinit var host: ActivityScenario<WebAppActivity>
     private lateinit var web: WebView
 
-    private fun page(immersive: Boolean, script: String, scripts: List<ScriptConfig> = emptyList(), test: () -> Unit) {
+    private fun page(immersive: Boolean, script: String, scripts: List<ScriptConfig> = emptyList(),
+                     useHttps: Boolean = false, test: () -> Unit) {
         val app = ApplicationProvider.getApplicationContext<WebAppManagerApplication>()
-        val config = WebAppEntity(UUID.randomUUID().toString(), "Test", "https://127.0.0.1:1/", "", 100,
+        val config = WebAppEntity(UUID.randomUUID().toString(), "Test", "https://127.0.0.1:44444/", "", 100,
             immersive, "#112233", "#112233", scripts, "", 0)
         runBlocking { app.repository.save(config) }
         try {
@@ -51,11 +59,20 @@ class BrowserEventsTest {
                     Thread.sleep(100)
                 }
                 host.onActivity {
-                    web.loadDataWithBaseURL("https://probe.invalid/", """
+                    val html = """
                         <!doctype html><meta name="viewport" content="width=device-width">
                         <body style="margin:0"><button style="width:100vw;height:100vh">Test</button>
                         <script>$script</script>
-                    """.trimIndent(), "text/html", "utf-8", null)
+                    """.trimIndent()
+                    if (useHttps) {
+                        // loadDataWithBaseURL can expose a data: URL to Android on older WebViews.
+                        // Serve an actual HTTPS navigation locally for native origin checks.
+                        web.webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                                WebResourceResponse("text/html", "utf-8", html.byteInputStream())
+                        }
+                        web.loadUrl(config.url + "fixture")
+                    } else web.loadDataWithBaseURL("https://probe.invalid/", html, "text/html", "utf-8", null)
                 }
                 waitFor("!!document.querySelector('button') && document.readyState==='complete'")
                 Thread.sleep(350)
@@ -118,6 +135,45 @@ class BrowserEventsTest {
         assertEquals("A".repeat(220000) + "B", output.toString("UTF-8"))
     }
 
+    private fun expectDocumentIntent(action: String, multiple: Boolean = false) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val launched = ArrayBlockingQueue<Intent>(2)
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != action) return null
+                launched.offer(intent)
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        inst.addMonitor(monitor)
+        try {
+            repeat(2) {
+                click()
+                val actual = launched.poll(4, TimeUnit.SECONDS)
+                assertNotNull("No $action on attempt $it", actual)
+                assertEquals(multiple, actual!!.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
+                Thread.sleep(300)
+            }
+        } finally {
+            inst.removeMonitor(monitor)
+        }
+    }
+
+    @Test fun multipleUploadAndCancellation() = page(false, """
+        document.querySelector('button').onclick=()=>{
+          const input=document.createElement('input');
+          input.type='file';input.multiple=true;document.body.append(input);input.click();
+        };
+    """) { expectDocumentIntent(Intent.ACTION_OPEN_DOCUMENT, true) }
+
+    @Test fun saveBlobAndCancellation() = page(false, """
+        document.querySelector('button').onclick=()=>{
+          const link=document.createElement('a');
+          link.href=URL.createObjectURL(new Blob(['sample'], {type:'text/plain'}));
+          link.download='example.txt';document.body.append(link);link.click();
+        };
+    """) { expectDocumentIntent(Intent.ACTION_CREATE_DOCUMENT) }
+
     @Test fun popupCanOpenAndClose() = page(false, """
         document.querySelector('button').onclick=()=>window.child=window.open('about:blank','_blank');
     """) {
@@ -126,6 +182,70 @@ class BrowserEventsTest {
         js("child.close();void 0")
         waitFor("child.closed")
         assertEquals("true", js("!!document.querySelector('button')"))
+    }
+
+    @Test fun crossOriginAndUnsupportedResourcesAreDenied() = page(false, "") {
+        host.onActivity {
+            fun rejected(origin: String, type: String) {
+                var denied = false
+                val request = object : PermissionRequest() {
+                    override fun getOrigin() = Uri.parse(origin)
+                    override fun getResources() = arrayOf(type)
+                    override fun grant(resources: Array<out String>) = fail("Unexpected grant")
+                    override fun deny() { denied = true }
+                }
+                web.webChromeClient!!.onPermissionRequest(request)
+                assertTrue(denied)
+            }
+            rejected("https://other.invalid", PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+            rejected("https://probe.invalid", "unknown")
+        }
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test fun pageToolsCanBeOpened() = page(false, "", useHttps = true) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        host.onActivity {
+            assertEquals("https://127.0.0.1:44444/fixture", web.url)
+            assertTrue(web.performLongClick())
+        }
+        var labels = listOf<String>()
+        val found = (1..40).any {
+            Thread.sleep(100)
+            host.onActivity {
+                labels = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .filterIsInstance<ViewGroup>()
+                    .flatMap { it.descendants.filterIsInstance<android.widget.TextView>().map { v -> v.text.toString() } }
+            }
+            "分享链接" in labels && "打印或保存为 PDF" in labels
+        }
+        assertTrue("网页工具未显示 $labels", found)
+        inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test fun notificationRequestRequiresSiteApproval() = page(false, """
+        document.querySelector('button').onclick=async()=>window.decision=await Notification.requestPermission();
+    """, useHttps = true) {
+        org.junit.Assume.assumeTrue(androidx.webkit.WebViewFeature.isFeatureSupported(
+            androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER) &&
+            androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+        assertEquals("true", js("typeof window.wamNotifications === 'object'"))
+        click()
+        var denied = false
+        for (i in 1..40) {
+            Thread.sleep(100)
+            host.onActivity {
+                val button = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .filterIsInstance<ViewGroup>()
+                    .flatMap { it.descendants.filterIsInstance<android.widget.Button>() }
+                    .firstOrNull { it.text == "拒绝" }
+                if (button != null) denied = button.performClick()
+            }
+            if (denied) break
+        }
+        assertTrue("Expected a site permission dialog: " + js("[window.decision,Notification.permission,location.origin]"), denied)
+        waitFor("window.decision==='denied' && Notification.permission==='denied'")
     }
 
     @Test fun permissionAndExternalIntentBoundaries() {
@@ -153,6 +273,10 @@ class BrowserEventsTest {
             click()
             waitFor("!!document.fullscreenElement")
             Thread.sleep(450)
+            host.onActivity {
+                val insets = requireNotNull(ViewCompat.getRootWindowInsets(web))
+                assertFalse(insets.isVisible(WindowInsetsCompat.Type.statusBars()))
+            }
             if (i == 0) host.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             else js("document.exitFullscreen();void 0")
             waitFor("!document.fullscreenElement && events.length===${(i+1)*2}")

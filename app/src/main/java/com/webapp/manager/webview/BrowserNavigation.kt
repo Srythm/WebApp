@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.net.toUri
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -56,7 +57,7 @@ internal class BrowserNavigation(
         }
         clear()
         prompt = AlertDialog.Builder(activity).setTitle("打开外部应用？")
-            .setMessage("${view.url?.let { Uri.parse(it).host }.orEmpty()} 请求打开 ${intent.data?.scheme} 链接")
+            .setMessage("${view.url?.toUri()?.host.orEmpty()} 请求打开 ${intent.data?.scheme} 链接")
             .setNegativeButton("取消", null)
             .setPositiveButton("继续") { _, _ ->
                 runCatching { activity.startActivity(intent) }.onFailure {

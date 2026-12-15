@@ -49,6 +49,11 @@ internal class SitePermissions(private val activity: ComponentActivity) {
         }
     }
 
+    fun notifications(view: WebView, origin: String, reply: (Boolean) -> Unit) {
+        val permission = if (android.os.Build.VERSION.SDK_INT >= 33) POST_NOTIFICATIONS else ""
+        ask(view, Any(), origin, listOf(permission to "本页通知"), reply)
+    }
+
     private fun ask(
         view: WebView, token: Any, url: String,
         needs: List<Pair<String, String>>, reply: (Boolean) -> Unit,
@@ -66,8 +71,12 @@ internal class SitePermissions(private val activity: ComponentActivity) {
             .setNegativeButton("拒绝") { _, _ -> resolve(false) }
             .setOnCancelListener { resolve(false) }
             .setPositiveButton("本次允许") { _, _ ->
-                requesting = true
-                launcher.launch(needs.map { it.first }.toTypedArray())
+                if (needs.first().first.isEmpty()) {
+                    resolve(true)
+                } else {
+                    requesting = true
+                    launcher.launch(needs.map { it.first }.toTypedArray())
+                }
             }.show()
     }
 

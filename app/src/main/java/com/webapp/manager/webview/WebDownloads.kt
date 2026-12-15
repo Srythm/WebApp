@@ -1,7 +1,7 @@
 package com.webapp.manager.webview
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.URLUtil
@@ -53,9 +53,10 @@ internal class WebDownloads(private val activity: ComponentActivity) {
     fun attach(web: WebView, cookies: CookieManager) {
         web.setDownloadListener { url, agent, disposition, mime, _ ->
             if (current != null) return@setDownloadListener message("请先完成当前下载")
-            val scheme = Uri.parse(url).scheme?.lowercase()
+            val scheme = url.toUri().scheme?.lowercase()
             if (scheme !in setOf("https","http","blob","data")) return@setDownloadListener message("不支持此下载链接")
             val local = scheme == "blob" || scheme == "data"
+            if (local && !url.startsWith("blob:") && !url.startsWith("data:")) return@setDownloadListener
             if (local && url.length > 16 * 1024 * 1024) return@setDownloadListener message("内嵌数据过大")
             val key = if (local) prepareBlob(web, url) else null
             val transfer = Transfer(web, url, agent ?: web.settings.userAgentString, cookies, key)

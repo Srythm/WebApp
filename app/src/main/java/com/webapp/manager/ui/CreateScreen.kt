@@ -144,6 +144,9 @@ fun CreateScreen(
                 OutlinedTextField(state.navigationBarColor, viewModel::updateNavigationColor, label = { Text("导航栏颜色 (#RRGGBB)") }, modifier = Modifier.fillMaxWidth())
             }
             item {
+                Text("打开网页后，长按空白处可分享、打印或设置后台播放。", style = MaterialTheme.typography.bodySmall)
+            }
+            item {
                 OutlinedTextField(state.icon, viewModel::updateIcon, label = { Text("图标标识（可选）") }, modifier = Modifier.fillMaxWidth())
             }
             item {

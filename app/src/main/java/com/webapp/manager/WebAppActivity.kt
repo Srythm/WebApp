@@ -2,49 +2,53 @@ package com.webapp.manager
 
 import android.app.ActivityManager
 import android.app.AlertDialog
-import android.os.Message
-import android.webkit.GeolocationPermissions
-import android.webkit.PermissionRequest
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import com.webapp.manager.webview.SitePermissions
-import com.webapp.manager.webview.BrowserNavigation
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Message
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
-import android.webkit.WebChromeClient
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
-import android.net.Uri
-import com.webapp.manager.webview.WebUploads
-import com.webapp.manager.webview.WebDownloads
-import com.webapp.manager.webview.FullscreenSession
+import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.Toast
+import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.view.Gravity
-import android.view.View
-import androidx.core.view.ViewCompat
-import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.toColorInt
-import com.webapp.manager.webview.BrowserProfiles
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.graphics.toColorInt
+import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.webapp.manager.data.WebAppEntity
+import com.webapp.manager.icon.WebAppIconManager
 import com.webapp.manager.script.PreparedScripts
 import com.webapp.manager.script.UserScriptEngine
+import com.webapp.manager.webview.BrowserNavigation
+import com.webapp.manager.webview.BrowserProfiles
+import com.webapp.manager.webview.FullscreenSession
+import com.webapp.manager.webview.PageActions
+import com.webapp.manager.webview.PageNotifications
+import com.webapp.manager.webview.SitePermissions
+import com.webapp.manager.webview.WebDownloads
+import com.webapp.manager.webview.WebUploads
 import com.webapp.manager.webview.WebViewManager
-import com.webapp.manager.icon.WebAppIconManager
-import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.launch
 
 class WebAppActivity : ComponentActivity() {
@@ -56,6 +60,7 @@ class WebAppActivity : ComponentActivity() {
     private var popupPanel: LinearLayout? = null
     private var popupOrigin: TextView? = null
     private var retry: Button? = null
+    private val actions by lazy { PageActions(this) }
     private val sites = SitePermissions(this)
     private val uploads = WebUploads(this)
     private var fullscreen: FullscreenSession? = null
@@ -124,15 +129,20 @@ class WebAppActivity : ComponentActivity() {
     }
 
     private fun configureBrowser(web: WebView, app: WebAppEntity, scripts: PreparedScripts, manager: CookieManager) {
+        val notifications = PageNotifications(sites)
+        notifications.install(web, app.url)
         val navigation = BrowserNavigation(this, { view ->
+            notifications.reset()
             uploads.cancel(view)
             sites.cancel(view)
+            actions.reset(view)
             clearRetry()
             if (view === popup) popupOrigin?.text = "正在加载…"
         }, ::showRetry, ::rendererLost)
         WebViewManager().configure(web, app, scripts, manager, navigation)
         web.webChromeClient = chromeClient(web, app, scripts)
         downloads.attach(web, manager)
+        actions.install(web)
     }
 
     private fun clearRetry() {
@@ -144,7 +154,7 @@ class WebAppActivity : ComponentActivity() {
         if (web !== (popup ?: webView)) return
         clearRetry()
         retry = Button(this).apply {
-            text = "$reason · 点此重试"
+            text = getString(R.string.retry_page, reason)
             setOnClickListener { clearRetry(); web.reload() }
             setOnLongClickListener { clearRetry(); true }
             root.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
@@ -183,6 +193,10 @@ class WebAppActivity : ComponentActivity() {
             return false
         }
         clearRetry()
+        webView?.let { parent ->
+            sites.cancel(parent)
+            parent.visibility = View.INVISIBLE
+        }
         popup = child
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -216,10 +230,12 @@ class WebAppActivity : ComponentActivity() {
         popupPanel = null
         popupOrigin = null
         release(child)
+        webView?.visibility = View.VISIBLE
         webView?.requestFocus()
     }
 
     private fun release(web: WebView) {
+        actions.reset(web)
         sites.cancel(web)
         uploads.cancel(web)
         (web.parent as? ViewGroup)?.removeView(web)
@@ -235,7 +251,7 @@ class WebAppActivity : ComponentActivity() {
         }
 
         override fun onProgressChanged(view: WebView, progress: Int) {
-            if (view === popup) popupOrigin?.text = view.url?.let { Uri.parse(it).host } ?: "新窗口"
+            if (view === popup) popupOrigin?.text = view.url?.toUri()?.host ?: "新窗口"
         }
 
         override fun onPermissionRequest(request: PermissionRequest) = sites.media(web, request)
@@ -252,10 +268,18 @@ class WebAppActivity : ComponentActivity() {
             uploads.choose(view, callback, params)
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-            fullscreen?.show(web, view, callback) ?: callback.onCustomViewHidden()
+            if (web !== (popup ?: webView) || fullscreen?.active != false) {
+                callback.onCustomViewHidden()
+                return
+            }
+            fullscreen?.show(web, view, callback)
+            actions.onFullscreen(web)
         }
 
-        override fun onHideCustomView() { fullscreen?.hide() }
+        override fun onHideCustomView() {
+            actions.leaveFullscreen()
+            fullscreen?.hide()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -316,9 +340,22 @@ class WebAppActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        actions.onLeave()
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU) {
+            (popup ?: webView)?.let(actions::show)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onPause() {
-        popup?.onPause()
-        webView?.onPause()
+        popup?.let(actions::pause)
+        webView?.let(actions::pause)
         cookies?.flush()
         super.onPause()
     }
