@@ -2,7 +2,6 @@ package com.webapp.manager.webview
 
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
-import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -18,7 +17,6 @@ class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
         app: WebAppEntity,
         scripts: PreparedScripts,
         cookies: CookieManager,
-        onTitleChanged: (String?) -> Unit = {},
     ) {
         webView.settings.apply {
             javaScriptEnabled = true
@@ -37,9 +35,6 @@ class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
             setAcceptThirdPartyCookies(webView, true)
         }
         val earlyInjection = installDocumentStartScripts(webView, app, scripts)
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onReceivedTitle(view: WebView?, title: String?) { onTitleChanged(title) }
-        }
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)

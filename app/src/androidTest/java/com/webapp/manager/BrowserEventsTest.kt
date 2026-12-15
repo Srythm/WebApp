@@ -1,0 +1,109 @@
+package com.webapp.manager
+
+import android.content.Intent
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.core.view.descendants
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.webapp.manager.data.WebAppEntity
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class BrowserEventsTest {
+    private lateinit var host: ActivityScenario<WebAppActivity>
+    private lateinit var web: WebView
+
+    private fun page(immersive: Boolean, script: String, test: () -> Unit) {
+        val app = ApplicationProvider.getApplicationContext<WebAppManagerApplication>()
+        val config = WebAppEntity(UUID.randomUUID().toString(), "Test", "https://127.0.0.1:1/", "", 100,
+            immersive, "#112233", "#112233", emptyList(), "", 0)
+        runBlocking { app.repository.save(config) }
+        try {
+            val intent = Intent(app, WebAppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(WebAppActivity.EXTRA_APP_ID, config.id)
+            ActivityScenario.launch<WebAppActivity>(intent).use {
+                host = it
+                for (i in 1..80) {
+                    host.onActivity { a ->
+                        val root = a.findViewById<ViewGroup>(android.R.id.content)
+                        root.descendants.filterIsInstance<WebView>().firstOrNull()?.let { v -> web = v }
+                    }
+                    if (::web.isInitialized && web.width > 0) break
+                    Thread.sleep(100)
+                }
+                host.onActivity {
+                    web.loadDataWithBaseURL("https://probe.invalid/", """
+                        <!doctype html><meta name="viewport" content="width=device-width">
+                        <body style="margin:0"><button style="width:100vw;height:100vh">Test</button>
+                        <script>$script</script>
+                    """.trimIndent(), "text/html", "utf-8", null)
+                }
+                waitFor("!!document.querySelector('button') && document.readyState==='complete'")
+                Thread.sleep(350)
+                test()
+            }
+        } finally {
+            runBlocking { app.repository.delete(config) }
+        }
+    }
+
+    private fun js(code: String): String? {
+        val results = ArrayBlockingQueue<String>(1)
+        host.onActivity { web.evaluateJavascript(code) { results.offer(it ?: "null") } }
+        return results.poll(2, TimeUnit.SECONDS)
+    }
+
+    private fun waitFor(condition: String) {
+        repeat(50) {
+            if (js(condition) == "true") return
+            Thread.sleep(100)
+        }
+        fail("Timed out: $condition. " + js("[location.href,document.fullscreenEnabled,!!document.fullscreenElement,window.events]"))
+    }
+
+    private fun click() = host.onActivity {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(now, now, action, web.width / 2f, web.height / 2f, 0)
+            web.dispatchTouchEvent(event)
+            event.recycle()
+        }
+    }
+
+    @Test fun fullscreenAndBack() = verifyFullscreen(false)
+    @Test fun fullscreenAndBackFromImmersive() = verifyFullscreen(true)
+
+    private fun verifyFullscreen(immersive: Boolean) = page(immersive, """
+        window.events=[];
+        document.onfullscreenchange=()=>events.push(!!document.fullscreenElement);
+        document.querySelector('button').onclick=()=>document.documentElement.requestFullscreen().catch(e=>events.push(e.message));
+    """) {
+        repeat(2) { i ->
+            click()
+            waitFor("!!document.fullscreenElement")
+            Thread.sleep(450)
+            if (i == 0) host.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            else js("document.exitFullscreen();void 0")
+            waitFor("!document.fullscreenElement && events.length===${(i+1)*2}")
+            Thread.sleep(450)
+            host.onActivity {
+                val insets = requireNotNull(ViewCompat.getRootWindowInsets(web))
+                assertTrue(insets.isVisible(WindowInsetsCompat.Type.statusBars()))
+                assertEquals(if (immersive) 0 else insets.getInsets(WindowInsetsCompat.Type.statusBars()).top, web.top)
+            }
+        }
+        assertEquals("[true,false,true,false]", js("events"))
+    }
+}

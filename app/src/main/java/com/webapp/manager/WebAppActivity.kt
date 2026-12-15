@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import com.webapp.manager.webview.FullscreenSession
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -35,6 +37,7 @@ import kotlinx.coroutines.launch
 class WebAppActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var cookies: CookieManager? = null
+    private var fullscreen: FullscreenSession? = null
     private var isolated = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +63,7 @@ class WebAppActivity : ComponentActivity() {
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (fullscreen?.exit() == true) return
                 val view = webView
                 if (view?.canGoBack() == true) view.goBack() else finish()
             }
@@ -80,9 +84,11 @@ class WebAppActivity : ComponentActivity() {
             }
         } else CookieManager.getInstance()
         cookies = manager
-        WebViewManager().configure(view, app, scripts, manager) { pageTitle -> title = pageTitle ?: app.name }
         val root = FrameLayout(this)
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
+        fullscreen = FullscreenSession(window, root)
+        WebViewManager().configure(view, app, scripts, manager)
+        view.webChromeClient = chromeClient(view, app)
         configureWindow(root, app)
         setContentView(root)
         if (savedInstanceState == null || savedInstanceState.getBoolean("isolated") != isolated ||
@@ -91,6 +97,18 @@ class WebAppActivity : ComponentActivity() {
         if (scripts.warnings.isNotEmpty()) {
             Toast.makeText(this, scripts.warnings.joinToString("\n"), Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun chromeClient(web: WebView, app: WebAppEntity) = object : WebChromeClient() {
+        override fun onReceivedTitle(view: WebView?, pageTitle: String?) {
+            title = pageTitle ?: app.name
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            fullscreen?.show(web, view, callback) ?: callback.onCustomViewHidden()
+        }
+
+        override fun onHideCustomView() { fullscreen?.hide() }
     }
 
     @Suppress("DEPRECATION")
@@ -162,6 +180,8 @@ class WebAppActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        fullscreen?.exit()
+        fullscreen = null
         webView?.apply {
             (parent as? ViewGroup)?.removeView(this)
             stopLoading()
