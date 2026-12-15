@@ -198,7 +198,7 @@ fun CreateScreen(
         onDownload = { url ->
             viewModel.addScriptFromUrl(url) { success -> if (success) creatingScript = false }
         },
-        onSave = { name, content -> viewModel.addScript(name, content); creatingScript = false },
+        onSave = { name, content, _ -> viewModel.addScript(name, content); creatingScript = false },
     )
     scriptDialog?.let { script ->
         ScriptEditorDialog(
@@ -211,15 +211,8 @@ fun CreateScreen(
                     scriptDialog = null
                 }
             },
-            onUpdate = if (script.sourceUrl.isNotBlank()) {
-                {
-                    viewModel.updateScriptFromUrl(script) { success ->
-                        if (success) scriptDialog = null
-                    }
-                }
-            } else null,
-            onSave = { name, content ->
-                viewModel.editScript(script.copy(name = name, content = content))
+            onSave = { name, content, source ->
+                viewModel.editScript(script.copy(name = name, content = content, sourceUrl = source))
                 scriptDialog = null
             },
         )

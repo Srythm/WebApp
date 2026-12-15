@@ -107,35 +107,6 @@ class WebAppEditorViewModel(
         }
     }
 
-    fun updateScriptFromUrl(script: ScriptConfig, onComplete: (Boolean) -> Unit) {
-        if (_state.value.downloadingScript || script.sourceUrl.isBlank()) return
-        val sourceUrl = script.sourceUrl.trim()
-        viewModelScope.launch {
-            _state.update { it.copy(downloadingScript = true, scriptError = null) }
-            runCatching { withContext(Dispatchers.IO) { ScriptDownloader.download(sourceUrl) } }
-                .onSuccess { downloaded ->
-                    _state.update { current ->
-                        current.copy(
-                            scripts = current.scripts.map {
-                                if (it.id == script.id) it.copy(content = downloaded.content, sourceUrl = sourceUrl) else it
-                            },
-                            downloadingScript = false,
-                            scriptError = null,
-                            error = null,
-                            saved = false,
-                        )
-                    }
-                    onComplete(true)
-                }
-                .onFailure { failure ->
-                    _state.update {
-                        it.copy(downloadingScript = false, scriptError = failure.message ?: "脚本更新失败")
-                    }
-                    onComplete(false)
-                }
-        }
-    }
-
     fun editScript(script: ScriptConfig) = edit {
         copy(scripts = scripts.map { if (it.id == script.id) script else it }.reindex())
     }

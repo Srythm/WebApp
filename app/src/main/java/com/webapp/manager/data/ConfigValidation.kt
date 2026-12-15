@@ -1,5 +1,6 @@
 package com.webapp.manager.data
 
+import com.webapp.manager.script.scriptUri
 import java.net.URI
 import java.net.IDN
 
@@ -25,7 +26,7 @@ internal fun WebAppEntity.validated(): WebAppEntity {
     val cleanScripts = scripts.map { it.copy(sourceUrl = it.sourceUrl.trim()) }
     require(cleanScripts.map { it.id }.distinct().size == cleanScripts.size &&
         cleanScripts.all { it.id.isNotBlank() && it.name.isNotBlank() }) { "脚本标识重复或名称为空" }
-    require(cleanScripts.all { it.sourceUrl.isEmpty() || isHttpUrl(it.sourceUrl) }) { "脚本来源链接必须使用 HTTP 或 HTTPS" }
+    cleanScripts.filter { it.sourceUrl.isNotEmpty() }.forEach { scriptUri(it.sourceUrl) }
     require(Converters().scriptsToJson(cleanScripts).toByteArray().size <= 1536 * 1024) {
         "脚本数据总量超过 1.5 MB，请精简后再保存"
     }
@@ -35,7 +36,3 @@ internal fun WebAppEntity.validated(): WebAppEntity {
         scripts = cleanScripts,
     )
 }
-
-private fun isHttpUrl(value: String): Boolean = runCatching {
-    URI(value).scheme?.lowercase() in setOf("http", "https")
-}.getOrDefault(false)
