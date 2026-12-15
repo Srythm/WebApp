@@ -50,10 +50,13 @@ class UserScriptEngine(context: Context) {
                 return@forEach
             }
             val prepared = script.copy(content = buildString {
+                appendLine(routeRegistration(script.id))
                 appendLine(buildScopeGuard(metadata, appUrl))
+                appendLine("run.ran = true; (function() {")
                 appendLine(buildCompatibilityPrelude(appId, script, scriptMenuEnabled))
                 dependencies.forEach { appendLine(it); appendLine(";") }
                 appendLine(normalizedSource)
+                appendLine("}).call(window); });")
             })
             if (metadata.runAt == "document-start") start += prepared else end += prepared
         }
@@ -116,16 +119,46 @@ internal fun buildCompatibilityPrelude(appId: String, script: ScriptConfig, scri
             try { const value = localStorage.getItem(prefix + key); return value === null ? fallback : JSON.parse(value); }
             catch (_) { return fallback; }
           };
-          const write = (key, value) => localStorage.setItem(prefix + key, JSON.stringify(value));
+          const listeners = new Map();
+          let sequence = 0;
+          const notify = (key, oldValue, newValue, remote) => {
+            for (const listener of Array.from(listeners.values())) {
+              if (listener.key !== key) continue;
+              try { listener.fn(key, oldValue, newValue, remote); }
+              catch (error) { console.error(error); }
+            }
+          };
+          const write = (key, value) => {
+            const oldValue = read(key);
+            const json = JSON.stringify(value);
+            if (localStorage.getItem(prefix + key) === json) return;
+            localStorage.setItem(prefix + key, json);
+            notify(key, oldValue, value, false);
+          };
+          addEventListener('storage', event => {
+            if (event.storageArea !== localStorage || !event.key?.startsWith(prefix)) return;
+            const parse = raw => {
+              try { return raw === null ? undefined : JSON.parse(raw); }
+              catch (_) { return undefined; }
+            };
+            notify(event.key.slice(prefix.length), parse(event.oldValue), parse(event.newValue), true);
+          });
           api.unsafeWindow = window;
           api.GM_info = { script: { name: $name, version: '1.0' } };
           api.GM_getValue = read;
           api.GM_setValue = write;
           api.GM_setValues = (values) => Object.entries(values).forEach(([key, value]) => write(key, value));
-          api.GM_deleteValue = (key) => localStorage.removeItem(prefix + key);
+          api.GM_deleteValue = (key) => {
+            const oldValue = read(key);
+            localStorage.removeItem(prefix + key);
+            if (oldValue !== undefined) notify(key, oldValue, undefined, false);
+          };
           api.GM_listValues = () => Object.keys(localStorage).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length));
-          api.GM_addValueChangeListener = () => 0;
-          api.GM_removeValueChangeListener = () => {};
+          api.GM_addValueChangeListener = (key, fn) => {
+            listeners.set(++sequence, {key, fn});
+            return sequence;
+          };
+          api.GM_removeValueChangeListener = id => listeners.delete(id);
           api.GM_addStyle = (css) => { const style = document.createElement('style'); style.textContent = css; (document.head || document.documentElement).appendChild(style); return style; };
           api.GM_download = (details) => { const a = document.createElement('a'); a.href = typeof details === 'string' ? details : details.url; a.download = details.name || ''; a.click(); };
           api.GM_xmlhttpRequest = (details) => {

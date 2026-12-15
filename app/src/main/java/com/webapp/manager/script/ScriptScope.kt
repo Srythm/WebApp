@@ -69,3 +69,31 @@ internal fun buildScopeGuard(metadata: UserScriptMetadata, appUrl: String): Stri
       return location.origin === new URL(${JSONObject.quote(appUrl)}).origin;
     })()) return;
 """.trimIndent()
+
+// Recheck scripts that did not match the initial URL, without stacking handlers on revisits.
+internal fun routeRegistration(id: String): String = """
+    ((id, run) => {
+      const key = Symbol.for('webapp-manager.routes');
+      if (!window[key]) {
+        const handlers = window[key] = new Map();
+        const changed = () => {
+          for (const handler of handlers.values()) {
+            try { handler(); } catch (error) { console.error(error); }
+          }
+        };
+        for (const method of ['pushState', 'replaceState']) {
+          const original = history[method];
+          history[method] = function(...args) {
+            const result = original.apply(this, args);
+            Promise.resolve().then(changed);
+            return result;
+          };
+        }
+        addEventListener('popstate', changed);
+        addEventListener('hashchange', changed);
+      }
+      const handlers = window[key];
+      if (!handlers.has(id)) { handlers.set(id, run); run(); }
+    })(${JSONObject.quote(id)}, function run() {
+        if (run.ran) return;
+""".trimIndent()

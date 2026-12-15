@@ -15,6 +15,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.webapp.manager.data.WebAppEntity
+import com.webapp.manager.model.ScriptConfig
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -31,10 +32,10 @@ class BrowserEventsTest {
     private lateinit var host: ActivityScenario<WebAppActivity>
     private lateinit var web: WebView
 
-    private fun page(immersive: Boolean, script: String, test: () -> Unit) {
+    private fun page(immersive: Boolean, script: String, scripts: List<ScriptConfig> = emptyList(), test: () -> Unit) {
         val app = ApplicationProvider.getApplicationContext<WebAppManagerApplication>()
         val config = WebAppEntity(UUID.randomUUID().toString(), "Test", "https://127.0.0.1:1/", "", 100,
-            immersive, "#112233", "#112233", emptyList(), "", 0)
+            immersive, "#112233", "#112233", scripts, "", 0)
         runBlocking { app.repository.save(config) }
         try {
             val intent = Intent(app, WebAppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -86,6 +87,24 @@ class BrowserEventsTest {
             web.dispatchTouchEvent(event)
             event.recycle()
         }
+    }
+
+    @Test fun routeMatchingAndValueListeners() = page(false, "window.calls=[];", listOf(
+        ScriptConfig("route", "Route", """
+            // ==UserScript==
+            // @match https://probe.invalid/matching/*
+            // ==/UserScript==
+            GM_deleteValue('item');
+            const id = GM_addValueChangeListener('item', (k, old, value, remote)=>calls.push([k,old,value,remote]));
+            GM_setValue('item', 1); GM_setValue('item', 2);
+            GM_removeValueChangeListener(id); GM_setValue('item', 3);
+        """.trimIndent()),
+    )) {
+        assertEquals("[]", js("calls"))
+        js("history.pushState({},'', '/matching/page')")
+        waitFor("calls.length === 2")
+        js("history.replaceState({},'', '/matching/page2')")
+        assertEquals("""[["item",null,1,false],["item",1,2,false]]""", js("calls"))
     }
 
     @Test fun blobDownloadCrossesChunkBoundary() = page(false, """
