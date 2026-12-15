@@ -17,6 +17,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.io.ByteArrayOutputStream
+import com.webapp.manager.webview.prepareBlob
+import com.webapp.manager.webview.copyBlob
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -80,6 +83,17 @@ class BrowserEventsTest {
             web.dispatchTouchEvent(event)
             event.recycle()
         }
+    }
+
+    @Test fun blobDownloadCrossesChunkBoundary() = page(false, """
+        window.testBlob = URL.createObjectURL(new Blob(['A'.repeat(220000)+'B']));
+    """) {
+        val url = js("testBlob")!!.trim('"')
+        var key = ""
+        host.onActivity { key = prepareBlob(web, url) }
+        val output = ByteArrayOutputStream()
+        runBlocking { copyBlob(web, key, output) }
+        assertEquals("A".repeat(220000) + "B", output.toString("UTF-8"))
     }
 
     @Test fun fullscreenAndBack() = verifyFullscreen(false)

@@ -8,6 +8,10 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.ValueCallback
+import android.net.Uri
+import com.webapp.manager.webview.WebUploads
+import com.webapp.manager.webview.WebDownloads
 import com.webapp.manager.webview.FullscreenSession
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -37,6 +41,8 @@ import kotlinx.coroutines.launch
 class WebAppActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var cookies: CookieManager? = null
+    private val downloads = WebDownloads(this)
+    private val uploads = WebUploads(this)
     private var fullscreen: FullscreenSession? = null
     private var isolated = false
 
@@ -89,6 +95,7 @@ class WebAppActivity : ComponentActivity() {
         fullscreen = FullscreenSession(window, root)
         WebViewManager().configure(view, app, scripts, manager)
         view.webChromeClient = chromeClient(view, app)
+        downloads.attach(view, manager)
         configureWindow(root, app)
         setContentView(root)
         if (savedInstanceState == null || savedInstanceState.getBoolean("isolated") != isolated ||
@@ -103,6 +110,9 @@ class WebAppActivity : ComponentActivity() {
         override fun onReceivedTitle(view: WebView?, pageTitle: String?) {
             title = pageTitle ?: app.name
         }
+
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams) =
+            uploads.choose(view, callback, params)
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             fullscreen?.show(web, view, callback) ?: callback.onCustomViewHidden()
@@ -183,6 +193,7 @@ class WebAppActivity : ComponentActivity() {
         fullscreen?.exit()
         fullscreen = null
         webView?.apply {
+            uploads.cancel(this)
             (parent as? ViewGroup)?.removeView(this)
             stopLoading()
             clearHistory()
