@@ -15,6 +15,7 @@ class Converters {
                 put("content", script.content)
                 put("enabled", script.enabled)
                 put("order", script.order)
+                if (script.sourceUrl.isNotEmpty()) put("sourceUrl", script.sourceUrl)
             })
         }
     }.toString()
@@ -32,6 +33,7 @@ class Converters {
                 content = item.getString("content"),
                 enabled = item.optBoolean("enabled", true),
                 order = item.optInt("order", index),
+                sourceUrl = item.optString("sourceUrl", ""),
             )
         }.sortedBy { it.order }
     }

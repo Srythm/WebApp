@@ -6,4 +6,5 @@ data class ScriptConfig(
     val content: String,
     val enabled: Boolean = true,
     val order: Int = 0,
+    val sourceUrl: String = "",
 )

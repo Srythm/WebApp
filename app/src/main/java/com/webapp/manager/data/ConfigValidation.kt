@@ -22,10 +22,20 @@ internal fun WebAppEntity.validated(): WebAppEntity {
     require(metadataBytes <= 64 * 1024) { "名称、网址、UA 和图标路径合计不能超过 64 KB" }
     require(color.matches(statusBarColor) && color.matches(navigationBarColor)) { "颜色格式应为 #RRGGBB" }
     require(zoom in 50..200) { "缩放比例应为 50% 到 200%" }
-    require(scripts.map { it.id }.distinct().size == scripts.size &&
-        scripts.all { it.id.isNotBlank() && it.name.isNotBlank() }) { "脚本标识重复或名称为空" }
-    require(Converters().scriptsToJson(scripts).toByteArray().size <= 1536 * 1024) {
+    val cleanScripts = scripts.map { it.copy(sourceUrl = it.sourceUrl.trim()) }
+    require(cleanScripts.map { it.id }.distinct().size == cleanScripts.size &&
+        cleanScripts.all { it.id.isNotBlank() && it.name.isNotBlank() }) { "脚本标识重复或名称为空" }
+    require(cleanScripts.all { it.sourceUrl.isEmpty() || isHttpUrl(it.sourceUrl) }) { "脚本来源链接必须使用 HTTP 或 HTTPS" }
+    require(Converters().scriptsToJson(cleanScripts).toByteArray().size <= 1536 * 1024) {
         "脚本数据总量超过 1.5 MB，请精简后再保存"
     }
-    return copy(name = name.trim(), url = normalized.replaceFirst(uri.scheme, uri.scheme.lowercase()))
+    return copy(
+        name = name.trim(),
+        url = normalized.replaceFirst(uri.scheme, uri.scheme.lowercase()),
+        scripts = cleanScripts,
+    )
 }
+
+private fun isHttpUrl(value: String): Boolean = runCatching {
+    URI(value).scheme?.lowercase() in setOf("http", "https")
+}.getOrDefault(false)

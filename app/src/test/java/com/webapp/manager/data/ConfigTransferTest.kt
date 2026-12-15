@@ -35,6 +35,15 @@ class ConfigTransferTest {
         assertThrows(IllegalArgumentException::class.java) { read(input().put("status_color", "#xyz")) }
         assertThrows(IllegalArgumentException::class.java) { read(input().put("ua", "x".repeat(65536))) }
         assertThrows(org.json.JSONException::class.java) { read(input().put("scripts", "oops")) }
+        val badSource = """[{"id":"a","name":"test","content":"void 0","sourceUrl":"file:///tmp/a.js"}]"""
+        assertThrows(IllegalArgumentException::class.java) { read(input().put("scripts", badSource)) }
         assertThrows(IllegalArgumentException::class.java) { decode(ByteArray(8388609).inputStream()) }
+    }
+
+    @Test fun preservesScriptSourceUrlForUpdates() {
+        val source = """[{"id":"a","name":"test","content":"void 0","sourceUrl":"https://example.org/a.user.js"}]"""
+        val app = read(input().put("scripts", source))
+        assertEquals("https://example.org/a.user.js", app.scripts.single().sourceUrl)
+        assertEquals(app.scripts, decode(encode(app).inputStream()).scripts)
     }
 }

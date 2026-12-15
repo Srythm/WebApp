@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,7 +28,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.webapp.manager.webview.BrowserProfiles
 import com.webapp.manager.model.ScriptConfig
@@ -152,7 +149,10 @@ fun CreateScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("脚本管理", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { creatingScript = true }) { Icon(Icons.Default.Add, null); Text("添加脚本") }
+                    OutlinedButton(onClick = {
+                        viewModel.clearScriptError()
+                        creatingScript = true
+                    }) { Icon(Icons.Default.Add, null); Text("添加脚本") }
                 }
             }
             item {
@@ -168,7 +168,10 @@ fun CreateScreen(
                     Text(script.name, modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     IconButton(onClick = { viewModel.moveScript(script.id, -1) }, enabled = script.order > 0) { Icon(Icons.Default.ArrowUpward, "上移") }
                     IconButton(onClick = { viewModel.moveScript(script.id, 1) }, enabled = script.order < state.scripts.lastIndex) { Icon(Icons.Default.ArrowDownward, "下移") }
-                    IconButton(onClick = { scriptDialog = script }) { Icon(Icons.Default.Edit, "编辑") }
+                    IconButton(onClick = {
+                        viewModel.clearScriptError()
+                        scriptDialog = script
+                    }) { Icon(Icons.Default.Edit, "编辑") }
                     IconButton(onClick = { viewModel.deleteScript(script.id) }) { Icon(Icons.Default.Delete, "删除") }
                 }
             }
@@ -185,8 +188,13 @@ fun CreateScreen(
     if (creatingScript) ScriptEditorDialog(
         script = null,
         downloading = state.downloadingScript,
-        downloadError = state.error,
-        onDismiss = { if (!state.downloadingScript) creatingScript = false },
+        downloadError = state.scriptError,
+        onDismiss = {
+            if (!state.downloadingScript) {
+                viewModel.clearScriptError()
+                creatingScript = false
+            }
+        },
         onDownload = { url ->
             viewModel.addScriptFromUrl(url) { success -> if (success) creatingScript = false }
         },
@@ -195,7 +203,21 @@ fun CreateScreen(
     scriptDialog?.let { script ->
         ScriptEditorDialog(
             script = script,
-            onDismiss = { scriptDialog = null },
+            downloading = state.downloadingScript,
+            downloadError = state.scriptError,
+            onDismiss = {
+                if (!state.downloadingScript) {
+                    viewModel.clearScriptError()
+                    scriptDialog = null
+                }
+            },
+            onUpdate = if (script.sourceUrl.isNotBlank()) {
+                {
+                    viewModel.updateScriptFromUrl(script) { success ->
+                        if (success) scriptDialog = null
+                    }
+                }
+            } else null,
             onSave = { name, content ->
                 viewModel.editScript(script.copy(name = name, content = content))
                 scriptDialog = null
@@ -209,60 +231,4 @@ private fun ToggleRow(label: String, checked: Boolean, onChecked: (Boolean) -> U
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f)); Switch(checked, onChecked)
     }
-}
-
-@Composable
-private fun ScriptEditorDialog(
-    script: ScriptConfig?,
-    onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit,
-    onDownload: ((String) -> Unit)? = null,
-    downloading: Boolean = false,
-    downloadError: String? = null,
-) {
-    var name by remember(script) { mutableStateOf(script?.name.orEmpty()) }
-    var content by remember(script) { mutableStateOf(TextFieldValue(script?.content.orEmpty())) }
-    var url by remember { mutableStateOf("") }
-    var linkMode by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (script == null) "添加脚本" else "编辑脚本") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (script == null && onDownload != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { linkMode = false }, enabled = linkMode && !downloading, modifier = Modifier.weight(1f)) {
-                        Text("手动填写")
-                    }
-                    OutlinedButton(onClick = { linkMode = true }, enabled = !linkMode && !downloading, modifier = Modifier.weight(1f)) {
-                        Text("链接下载")
-                    }
-                }
-            }
-            if (linkMode && script == null) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("脚本链接") },
-                    placeholder = { Text("https://example.com/script.user.js") },
-                    enabled = !downloading,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("下载后自动读取 @name。每个应用的脚本数据合计最多 1.5 MB。", style = MaterialTheme.typography.bodySmall)
-                downloadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            } else {
-                OutlinedTextField(name, { name = it }, label = { Text("脚本名称") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(content, { content = it }, label = { Text("JavaScript") }, modifier = Modifier.fillMaxWidth(), minLines = 8)
-            }
-        } },
-        confirmButton = {
-            if (linkMode && script == null && onDownload != null) {
-                TextButton(onClick = { onDownload(url.trim()) }, enabled = url.isNotBlank() && !downloading) {
-                    Text(if (downloading) "下载中…" else "下载并添加")
-                }
-            } else {
-                TextButton(onClick = { onSave(name.trim(), content.text) }, enabled = name.isNotBlank()) { Text("保存") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !downloading) { Text("取消") } },
-    )
 }

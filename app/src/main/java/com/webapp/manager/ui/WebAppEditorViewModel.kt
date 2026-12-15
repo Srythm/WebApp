@@ -37,6 +37,7 @@ data class EditorState(
     val saving: Boolean = false,
     val downloadingScript: Boolean = false,
     val error: String? = null,
+    val scriptError: String? = null,
     val saved: Boolean = false,
 )
 
@@ -66,24 +67,69 @@ class WebAppEditorViewModel(
     fun updateIcon(value: String) = edit { copy(icon = value) }
     fun updateScriptMenuEnabled(value: Boolean) = edit { copy(scriptMenuEnabled = value) }
 
-    fun addScript(name: String, content: String) = edit {
-        val next = ScriptConfig(UUID.randomUUID().toString(), name, content, order = scripts.size)
+    fun addScript(name: String, content: String, sourceUrl: String = "") = edit {
+        val next = ScriptConfig(UUID.randomUUID().toString(), name, content, order = scripts.size, sourceUrl = sourceUrl)
         copy(scripts = scripts + next)
     }
 
+    fun clearScriptError() = _state.update { it.copy(scriptError = null) }
+
     fun addScriptFromUrl(url: String, onComplete: (Boolean) -> Unit) {
         if (_state.value.downloadingScript) return
+        val sourceUrl = url.trim()
         viewModelScope.launch {
-            _state.update { it.copy(downloadingScript = true, error = null) }
-            runCatching { withContext(Dispatchers.IO) { ScriptDownloader.download(url) } }
+            _state.update { it.copy(downloadingScript = true, scriptError = null) }
+            runCatching { withContext(Dispatchers.IO) { ScriptDownloader.download(sourceUrl) } }
                 .onSuccess { downloaded ->
-                    addScript(downloaded.name, downloaded.content)
-                    _state.update { it.copy(downloadingScript = false) }
+                    _state.update {
+                        it.copy(
+                            scripts = it.scripts + ScriptConfig(
+                                UUID.randomUUID().toString(),
+                                downloaded.name,
+                                downloaded.content,
+                                order = it.scripts.size,
+                                sourceUrl = sourceUrl,
+                            ),
+                            downloadingScript = false,
+                            scriptError = null,
+                            error = null,
+                            saved = false,
+                        )
+                    }
                     onComplete(true)
                 }
                 .onFailure { failure ->
                     _state.update {
-                        it.copy(downloadingScript = false, error = failure.message ?: "脚本下载失败")
+                        it.copy(downloadingScript = false, scriptError = failure.message ?: "脚本下载失败")
+                    }
+                    onComplete(false)
+                }
+        }
+    }
+
+    fun updateScriptFromUrl(script: ScriptConfig, onComplete: (Boolean) -> Unit) {
+        if (_state.value.downloadingScript || script.sourceUrl.isBlank()) return
+        val sourceUrl = script.sourceUrl.trim()
+        viewModelScope.launch {
+            _state.update { it.copy(downloadingScript = true, scriptError = null) }
+            runCatching { withContext(Dispatchers.IO) { ScriptDownloader.download(sourceUrl) } }
+                .onSuccess { downloaded ->
+                    _state.update { current ->
+                        current.copy(
+                            scripts = current.scripts.map {
+                                if (it.id == script.id) it.copy(content = downloaded.content, sourceUrl = sourceUrl) else it
+                            },
+                            downloadingScript = false,
+                            scriptError = null,
+                            error = null,
+                            saved = false,
+                        )
+                    }
+                    onComplete(true)
+                }
+                .onFailure { failure ->
+                    _state.update {
+                        it.copy(downloadingScript = false, scriptError = failure.message ?: "脚本更新失败")
                     }
                     onComplete(false)
                 }
@@ -115,7 +161,7 @@ class WebAppEditorViewModel(
     }
 
     private fun edit(block: EditorState.() -> EditorState) = _state.update {
-        it.block().copy(error = null, saved = false)
+        it.block().copy(error = null, scriptError = null, saved = false)
     }
 
 }

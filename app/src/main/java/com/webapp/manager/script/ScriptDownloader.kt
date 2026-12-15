@@ -15,7 +15,9 @@ object ScriptDownloader {
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
         connection.instanceFollowRedirects = true
+        connection.useCaches = false
         connection.setRequestProperty("User-Agent", "WebApp Manager Script Downloader/1.0")
+        connection.setRequestProperty("Cache-Control", "no-cache")
         try {
             require(connection.responseCode in 200..299) { "下载失败：HTTP ${connection.responseCode}" }
             val declaredLength = connection.contentLengthLong
