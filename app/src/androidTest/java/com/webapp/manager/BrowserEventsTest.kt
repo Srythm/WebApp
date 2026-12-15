@@ -1,6 +1,9 @@
 package com.webapp.manager
 
 import android.content.Intent
+import android.net.Uri
+import com.webapp.manager.webview.httpsOrigin
+import com.webapp.manager.webview.externalAction
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -94,6 +97,29 @@ class BrowserEventsTest {
         val output = ByteArrayOutputStream()
         runBlocking { copyBlob(web, key, output) }
         assertEquals("A".repeat(220000) + "B", output.toString("UTF-8"))
+    }
+
+    @Test fun popupCanOpenAndClose() = page(false, """
+        document.querySelector('button').onclick=()=>window.child=window.open('about:blank','_blank');
+    """) {
+        click()
+        waitFor("!!window.child && !child.closed")
+        js("child.close();void 0")
+        waitFor("child.closed")
+        assertEquals("true", js("!!document.querySelector('button')"))
+    }
+
+    @Test fun permissionAndExternalIntentBoundaries() {
+        assertNull(httpsOrigin("http://example.org/"))
+        assertNull(httpsOrigin("https://user@example.org/"))
+        assertEquals("https://site.invalid:8443", httpsOrigin("https://site.invalid:8443/path"))
+        assertNull(externalAction(Uri.parse("file:///tmp/app")))
+        assertNull(externalAction(Uri.parse("javascript:void(0)")))
+        assertEquals(Intent.ACTION_DIAL, externalAction(Uri.parse("tel:123"))?.action)
+        val link = externalAction(Uri.parse("intent://test/#Intent;scheme=weixin;S.test=ignored;end"))
+        assertNotNull(link)
+        assertNull(link?.extras)
+        assertNull(link?.component)
     }
 
     @Test fun fullscreenAndBack() = verifyFullscreen(false)

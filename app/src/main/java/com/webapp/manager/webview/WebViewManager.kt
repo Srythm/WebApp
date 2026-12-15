@@ -12,14 +12,16 @@ import com.webapp.manager.script.PreparedScripts
 
 class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
     @SuppressLint("SetJavaScriptEnabled")
-    fun configure(
+    internal fun configure(
         webView: WebView,
         app: WebAppEntity,
         scripts: PreparedScripts,
         cookies: CookieManager,
+        navigation: BrowserNavigation? = null,
     ) {
         webView.settings.apply {
             javaScriptEnabled = true
+            setSupportMultipleWindows(navigation != null)
             domStorageEnabled = true
             userAgentString = app.userAgent.ifBlank { userAgentString }
             textZoom = 100
@@ -35,16 +37,16 @@ class WebViewManager(private val injector: ScriptInjector = ScriptInjector()) {
             setAcceptThirdPartyCookies(webView, true)
         }
         val earlyInjection = installDocumentStartScripts(webView, app, scripts)
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String?) {
-                super.onPageFinished(view, url)
-                if (!earlyInjection) {
-                    view.evaluateJavascript(buildBrowserZoomScript(app.zoom), null)
-                    injector.inject(view, scripts.documentStart)
-                }
-                injector.inject(view, scripts.documentEnd)
-                cookies.flush()
+        fun completed(view: WebView) {
+            if (!earlyInjection) {
+                view.evaluateJavascript(buildBrowserZoomScript(app.zoom), null)
+                injector.inject(view, scripts.documentStart)
             }
+            injector.inject(view, scripts.documentEnd)
+            cookies.flush()
+        }
+        webView.webViewClient = navigation?.apply { this.completed = ::completed } ?: object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String?) = completed(view)
         }
         webView.setInitialScale(100)
     }

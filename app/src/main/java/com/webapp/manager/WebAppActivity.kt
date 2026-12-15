@@ -1,6 +1,15 @@
 package com.webapp.manager
 
 import android.app.ActivityManager
+import android.app.AlertDialog
+import android.os.Message
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.webapp.manager.webview.SitePermissions
+import com.webapp.manager.webview.BrowserNavigation
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -42,6 +51,12 @@ class WebAppActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var cookies: CookieManager? = null
     private val downloads = WebDownloads(this)
+    private lateinit var root: FrameLayout
+    private var popup: WebView? = null
+    private var popupPanel: LinearLayout? = null
+    private var popupOrigin: TextView? = null
+    private var retry: Button? = null
+    private val sites = SitePermissions(this)
     private val uploads = WebUploads(this)
     private var fullscreen: FullscreenSession? = null
     private var isolated = false
@@ -70,8 +85,12 @@ class WebAppActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (fullscreen?.exit() == true) return
-                val view = webView
-                if (view?.canGoBack() == true) view.goBack() else finish()
+                val view = popup ?: webView
+                when {
+                    view?.canGoBack() == true -> view.goBack()
+                    popup != null -> closePopup()
+                    else -> finish()
+                }
             }
         })
     }
@@ -90,12 +109,10 @@ class WebAppActivity : ComponentActivity() {
             }
         } else CookieManager.getInstance()
         cookies = manager
-        val root = FrameLayout(this)
+        root = FrameLayout(this)
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         fullscreen = FullscreenSession(window, root)
-        WebViewManager().configure(view, app, scripts, manager)
-        view.webChromeClient = chromeClient(view, app)
-        downloads.attach(view, manager)
+        configureBrowser(view, app, scripts, manager)
         configureWindow(root, app)
         setContentView(root)
         if (savedInstanceState == null || savedInstanceState.getBoolean("isolated") != isolated ||
@@ -106,9 +123,129 @@ class WebAppActivity : ComponentActivity() {
         }
     }
 
-    private fun chromeClient(web: WebView, app: WebAppEntity) = object : WebChromeClient() {
+    private fun configureBrowser(web: WebView, app: WebAppEntity, scripts: PreparedScripts, manager: CookieManager) {
+        val navigation = BrowserNavigation(this, { view ->
+            uploads.cancel(view)
+            sites.cancel(view)
+            clearRetry()
+            if (view === popup) popupOrigin?.text = "正在加载…"
+        }, ::showRetry, ::rendererLost)
+        WebViewManager().configure(web, app, scripts, manager, navigation)
+        web.webChromeClient = chromeClient(web, app, scripts)
+        downloads.attach(web, manager)
+    }
+
+    private fun clearRetry() {
+        retry?.let { root.removeView(it) }
+        retry = null
+    }
+
+    private fun showRetry(web: WebView, reason: String) {
+        if (web !== (popup ?: webView)) return
+        clearRetry()
+        retry = Button(this).apply {
+            text = "$reason · 点此重试"
+            setOnClickListener { clearRetry(); web.reload() }
+            setOnLongClickListener { clearRetry(); true }
+            root.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = (resources.displayMetrics.density * 64).toInt()
+            })
+        }
+    }
+
+    private fun rendererLost(web: WebView) {
+        if (web === popup) {
+            closePopup()
+            return
+        }
+        if (web !== webView) return
+        webView = null
+        fullscreen?.hide()
+        closePopup()
+        release(web)
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this).setTitle("网页进程已结束")
+            .setMessage("可以重新打开应用首页。未保存的页面内容可能已丢失。")
+            .setPositiveButton("重新打开") { _, _ -> recreate() }
+            .setNegativeButton("关闭") { _, _ -> finish() }
+            .setOnCancelListener { finish() }.show()
+    }
+
+    private fun openPopup(app: WebAppEntity, scripts: PreparedScripts, message: Message): Boolean {
+        val transport = message.obj as? WebView.WebViewTransport ?: return false
+        if (popup != null || fullscreen?.active == true) return false
+        val child = WebView(this)
+        try {
+            val manager = if (isolated) BrowserProfiles.attach(child, app.id) else CookieManager.getInstance()
+            configureBrowser(child, app, scripts, manager)
+        } catch (_: RuntimeException) {
+            child.destroy()
+            return false
+        }
+        clearRetry()
+        popup = child
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        popupPanel = panel
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        popupOrigin = TextView(this).apply {
+            setTextColor(Color.BLACK)
+            setSingleLine()
+            text = "新窗口"
+            setPadding(24, 0, 0, 0)
+            header.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        header.addView(Button(this).apply { text = "关闭"; setOnClickListener { closePopup() } })
+        panel.addView(header)
+        panel.addView(child, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(panel, FrameLayout.LayoutParams(-1, -1))
+        root.requestApplyInsets()
+        transport.webView = child
+        message.sendToTarget()
+        return true
+    }
+
+    private fun closePopup() {
+        val child = popup ?: return
+        popup = null
+        fullscreen?.exit()
+        clearRetry()
+        popupPanel?.let { root.removeView(it) }
+        popupPanel = null
+        popupOrigin = null
+        release(child)
+        webView?.requestFocus()
+    }
+
+    private fun release(web: WebView) {
+        sites.cancel(web)
+        uploads.cancel(web)
+        (web.parent as? ViewGroup)?.removeView(web)
+        web.destroy()
+    }
+
+    private fun chromeClient(web: WebView, app: WebAppEntity, scripts: PreparedScripts) = object : WebChromeClient() {
+        override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, message: Message): Boolean =
+            gesture && view === webView && openPopup(app, scripts, message)
+
+        override fun onCloseWindow(window: WebView) {
+            if (window === popup) closePopup()
+        }
+
+        override fun onProgressChanged(view: WebView, progress: Int) {
+            if (view === popup) popupOrigin?.text = view.url?.let { Uri.parse(it).host } ?: "新窗口"
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) = sites.media(web, request)
+        override fun onPermissionRequestCanceled(request: PermissionRequest) = sites.canceled(request)
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) =
+            sites.location(web, origin, callback)
+        override fun onGeolocationPermissionsHidePrompt() = sites.cancelLocation(web)
+
         override fun onReceivedTitle(view: WebView?, pageTitle: String?) {
-            title = pageTitle ?: app.name
+            if (view === webView) title = pageTitle ?: app.name
         }
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams) =
@@ -164,6 +301,7 @@ class WebAppActivity : ComponentActivity() {
                 if (app.immersive) setMargins(0, 0, 0, keyboard)
                 else setMargins(bars.left, top, bars.right, maxOf(bars.bottom, keyboard))
             }
+            popupPanel?.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard))
             WindowInsetsCompat.CONSUMED
         }
         // Immersive mode changes content margins only. Both bars stay visible.
@@ -179,6 +317,7 @@ class WebAppActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        popup?.onPause()
         webView?.onPause()
         cookies?.flush()
         super.onPause()
@@ -186,20 +325,15 @@ class WebAppActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        popup?.onResume()
         webView?.onResume()
     }
 
     override fun onDestroy() {
         fullscreen?.exit()
         fullscreen = null
-        webView?.apply {
-            uploads.cancel(this)
-            (parent as? ViewGroup)?.removeView(this)
-            stopLoading()
-            clearHistory()
-            removeAllViews()
-            destroy()
-        }
+        closePopup()
+        webView?.let(::release)
         webView = null
         super.onDestroy()
     }
