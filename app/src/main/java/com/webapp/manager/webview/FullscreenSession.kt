@@ -2,6 +2,7 @@ package com.webapp.manager.webview
 
 import android.view.View
 import android.view.Window
+import android.view.WindowManager
 import android.webkit.WebChromeClient.CustomViewCallback
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -10,7 +11,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.doOnLayout
 
-internal class FullscreenSession(window: Window, private val root: FrameLayout) {
+internal class FullscreenSession(private val window: Window, private val root: FrameLayout) {
     private val bars = WindowCompat.getInsetsController(window, window.decorView)
     private var previousBehavior = 0
     private var owner: WebView? = null
@@ -29,6 +30,7 @@ internal class FullscreenSession(window: Window, private val root: FrameLayout) 
         previousBehavior = bars.systemBarsBehavior
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         web.visibility = View.INVISIBLE
         // Older Chromium waits for a viewport resize before resolving requestFullscreen.
         val sameSize = web.height == root.height && web.width == root.width
@@ -60,6 +62,7 @@ internal class FullscreenSession(window: Window, private val root: FrameLayout) 
         owner = null
         bars.systemBarsBehavior = previousBehavior
         bars.show(WindowInsetsCompat.Type.systemBars())
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root.requestApplyInsets()
     }
 }

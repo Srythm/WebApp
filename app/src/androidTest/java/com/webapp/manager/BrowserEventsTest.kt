@@ -276,6 +276,7 @@ class BrowserEventsTest {
             host.onActivity {
                 val insets = requireNotNull(ViewCompat.getRootWindowInsets(web))
                 assertFalse(insets.isVisible(WindowInsetsCompat.Type.statusBars()))
+                assertTrue(it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
             }
             if (i == 0) host.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             else js("document.exitFullscreen();void 0")
@@ -285,6 +286,7 @@ class BrowserEventsTest {
                 val insets = requireNotNull(ViewCompat.getRootWindowInsets(web))
                 assertTrue(insets.isVisible(WindowInsetsCompat.Type.statusBars()))
                 assertEquals(if (immersive) 0 else insets.getInsets(WindowInsetsCompat.Type.statusBars()).top, web.top)
+                assertEquals(0, it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
         assertEquals("[true,false,true,false]", js("events"))
