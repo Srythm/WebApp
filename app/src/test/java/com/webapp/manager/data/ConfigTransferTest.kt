@@ -1,6 +1,7 @@
 package com.webapp.manager.data
 
 import org.json.JSONObject
+import com.webapp.manager.model.ScreenMode
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,6 +26,14 @@ class ConfigTransferTest {
         assertTrue(decode(exported.inputStream()).isolatedProfile)
         assertFalse(JSONObject(String(exported)).has("icon"))
         assertEquals(app.scripts, decode(exported.inputStream()).scripts)
+    }
+
+    @Test fun screenModesRoundTripAndLegacyDefaultsToFullscreen() {
+        val legacy = read(input())
+        assertEquals(ScreenMode.FULLSCREEN, legacy.screenMode)
+        ScreenMode.entries.forEach { mode ->
+            assertEquals(mode, decode(encode(legacy.copy(screenMode = mode)).inputStream()).screenMode)
+        }
     }
 
     @Test fun rejectsInvalidData() {

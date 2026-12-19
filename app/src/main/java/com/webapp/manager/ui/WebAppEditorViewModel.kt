@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.webapp.manager.WebAppManagerApplication
 import com.webapp.manager.data.WebAppEntity
 import com.webapp.manager.model.ScriptConfig
+import com.webapp.manager.model.ScreenMode
 import com.webapp.manager.model.UserAgentPreset
 import com.webapp.manager.script.ScriptDownloader
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ data class EditorState(
     val userAgent: String = UserAgentPreset.ANDROID_CHROME.value,
     val zoom: Int = 100,
     val immersive: Boolean = false,
+    val screenMode: ScreenMode = ScreenMode.SMART,
     val statusBarColor: String = "#3F51B5",
     val navigationBarColor: String = "#000000",
     val scripts: List<ScriptConfig> = emptyList(),
@@ -60,6 +62,7 @@ class WebAppEditorViewModel(
     fun updateUrl(value: String) = edit { copy(url = value) }
     fun updateUserAgent(value: String) = edit { copy(userAgent = value) }
     fun updateZoom(value: Int) = edit { copy(zoom = value) }
+    fun updateScreenMode(value: ScreenMode) = edit { copy(screenMode = value) }
     fun updateImmersive(value: Boolean) = edit { copy(immersive = value) }
     fun updateStatusColor(value: String) = edit { copy(statusBarColor = value) }
     fun updateNavigationColor(value: String) = edit { copy(navigationBarColor = value) }
@@ -146,6 +149,7 @@ private fun WebAppEntity.toEditorState() = EditorState(
     userAgent = userAgent,
     zoom = zoom,
     immersive = immersive,
+    screenMode = screenMode,
     statusBarColor = statusBarColor,
     navigationBarColor = navigationBarColor,
     scripts = scripts.sortedBy { it.order },
@@ -158,5 +162,5 @@ private fun WebAppEntity.toEditorState() = EditorState(
 
 private fun EditorState.toEntity() = WebAppEntity(
     id, name.trim(), url.trim(), userAgent, zoom, immersive, statusBarColor,
-    navigationBarColor, scripts.reindex(), icon, createdTime, scriptMenuEnabled, isolatedProfile,
+    navigationBarColor, scripts.reindex(), icon, createdTime, scriptMenuEnabled, isolatedProfile, screenMode,
 )
