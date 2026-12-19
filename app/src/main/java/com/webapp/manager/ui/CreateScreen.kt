@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.webapp.manager.webview.BrowserProfiles
 import com.webapp.manager.model.ScriptConfig
-import com.webapp.manager.model.ScreenMode
 import com.webapp.manager.model.UserAgentPreset
 
 private val zoomOptions = listOf(50, 75, 90, 100, 110, 125, 150, 200)
@@ -53,7 +52,6 @@ fun CreateScreen(
     onBack: () -> Unit,
 ) {
     var uaExpanded by remember { mutableStateOf(false) }
-    var screenExpanded by remember { mutableStateOf(false) }
     var zoomExpanded by remember { mutableStateOf(false) }
     var scriptDialog by remember { mutableStateOf<ScriptConfig?>(null) }
     var creatingScript by remember { mutableStateOf(false) }
@@ -135,25 +133,6 @@ fun CreateScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-            }
-            item {
-                ExposedDropdownMenuBox(expanded = screenExpanded, onExpandedChange = { screenExpanded = it }) {
-                    OutlinedTextField(
-                        value = state.screenMode.label, onValueChange = {}, readOnly = true,
-                        label = { Text("屏幕常亮") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(screenExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
-                    )
-                    ExposedDropdownMenu(expanded = screenExpanded, onDismissRequest = { screenExpanded = false }) {
-                        ScreenMode.entries.forEach { mode ->
-                            DropdownMenuItem(text = { Text(mode.label) }, onClick = {
-                                viewModel.updateScreenMode(mode)
-                                screenExpanded = false
-                            })
-                        }
-                    }
-                }
-                Text(state.screenMode.description, style = MaterialTheme.typography.bodySmall)
             }
             item {
                 OutlinedTextField(state.statusBarColor, viewModel::updateStatusColor, label = { Text("状态栏颜色 (#RRGGBB)") }, modifier = Modifier.fillMaxWidth())

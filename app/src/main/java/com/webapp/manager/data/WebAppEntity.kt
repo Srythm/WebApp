@@ -4,7 +4,6 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.webapp.manager.model.ScriptConfig
-import com.webapp.manager.model.ScreenMode
 
 @Entity(tableName = "web_apps")
 data class WebAppEntity(
@@ -21,5 +20,4 @@ data class WebAppEntity(
     @ColumnInfo(name = "created_time") val createdTime: Long,
     @ColumnInfo(name = "script_menu_enabled", defaultValue = "1") val scriptMenuEnabled: Boolean = true,
     @ColumnInfo(name = "isolated_profile", defaultValue = "0") val isolatedProfile: Boolean = false,
-    @ColumnInfo(name = "screen_mode", defaultValue = "'FULLSCREEN'") val screenMode: ScreenMode = ScreenMode.FULLSCREEN,
 )

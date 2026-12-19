@@ -11,12 +11,12 @@ function open(version) {
     return db
 }
 
-for (const version of [1, 2, 3]) {
+for (const version of [1, 2]) {
     test(`Room v${version} upgrade preserves data and keeps the default login environment`, () => {
         const db = open(version)
-        const current = open(4)
-        db.exec(`INSERT INTO web_apps VALUES ('id','name','site','ua',125,1,'red','black','[]','icon',7${version === 3 ? ',0,0' : version === 2 ? ',0' : ''})`)
-        for (let v = version; v < 4; v++) {
+        const current = open(3)
+        db.exec(`INSERT INTO web_apps VALUES ('id','name','site','ua',125,1,'red','black','[]','icon',7${version === 2 ? ',0' : ''})`)
+        for (let v = version; v < 3; v++) {
             const migration = source.split(`object : Migration(${v}, ${v+1})`)[1]
             db.exec(migration.match(/execSQL\("([^"]+)"\)/)[1])
         }
@@ -27,7 +27,6 @@ for (const version of [1, 2, 3]) {
         assert.equal(row.zoom, 125)
         assert.equal(row.script_menu_enabled, version === 1 ? 1 : 0)
         assert.equal(row.isolated_profile, 0)
-        assert.equal(row.screen_mode, 'FULLSCREEN')
         db.close()
         current.close()
     })

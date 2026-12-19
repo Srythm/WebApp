@@ -3,7 +3,6 @@ package com.webapp.manager.data
 import android.content.ContentResolver
 import android.net.Uri
 import org.json.JSONObject
-import com.webapp.manager.model.ScreenMode
 import java.util.UUID
 import java.io.InputStream
 import java.io.ByteArrayOutputStream
@@ -30,7 +29,6 @@ internal fun encode(webApp: WebAppEntity): ByteArray {
         put("ua", webApp.userAgent)
         put("zoom", webApp.zoom)
         put("immersive", webApp.immersive)
-        put("screen_mode", webApp.screenMode.name)
         put("status_color", webApp.statusBarColor)
         put("navigation_color", webApp.navigationBarColor)
         put("scripts", Converters().scriptsToJson(webApp.scripts))
@@ -60,7 +58,6 @@ internal fun decode(input: InputStream): WebAppEntity {
         userAgent = json.optString("ua"),
         zoom = json.optInt("zoom", 100),
         immersive = json.optBoolean("immersive", false),
-        screenMode = ScreenMode.entries.find { it.name == json.optString("screen_mode") } ?: ScreenMode.FULLSCREEN,
         statusBarColor = json.optString("status_color", "#3F51B5"),
         navigationBarColor = json.optString("navigation_color", "#000000"),
         scripts = Converters().parseScripts(json.optString("scripts", "[]"))
