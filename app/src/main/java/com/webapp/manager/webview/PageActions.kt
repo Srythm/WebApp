@@ -16,6 +16,8 @@ import android.widget.Toast
 internal class PageActions(private val activity: Activity) {
     private var backgroundWeb: WebView? = null
     private var videoOwner: WebView? = null
+    private var monitor: VideoMonitor? = null
+    private var visible = true
     private var playing = false
     private var savedOrientation: Int? = null
     private val pipSupported = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -80,34 +82,54 @@ internal class PageActions(private val activity: Activity) {
 
     fun onFullscreen(web: WebView) {
         videoOwner = web
-        checkVideo(web, 400)
+        watchVideo()
     }
 
-    private fun checkVideo(web: WebView, delay: Long) {
-        web.postDelayed({
-            if (videoOwner !== web || !web.isAttachedToWindow) return@postDelayed
+    fun setVisible(value: Boolean) {
+        visible = value
+        watchVideo()
+    }
+
+    private fun watchVideo() {
+        monitor?.cancel()
+        monitor = null
+        val web = videoOwner ?: return
+        if (visible) monitor = VideoMonitor(web).also { web.postDelayed(it, 400) }
+    }
+
+    // Only PiP and orientation depend on DOM video detection. Screen wake requests
+    // come from Chromium, including for embedded players inaccessible to JS.
+    private inner class VideoMonitor(private val web: WebView) : Runnable {
+        fun cancel() { web.removeCallbacks(this) }
+
+        override fun run() {
+            if (monitor !== this || !web.isAttachedToWindow) return
             web.evaluateJavascript("""
                 (() => {
                     const el = document.fullscreenElement;
-                    const video = el?.matches('video') ? el : el?.querySelector('video');
-                    if (!video || video.paused) return 0;
-                    return video.videoWidth > video.videoHeight ? 2 : 1;
+                    if (!el) return 0;
+                    const videos = el.matches('video') ? [el] : el.querySelectorAll('video');
+                    for (const video of videos) {
+                        if (video.paused || video.ended || video.error) continue;
+                        return video.videoWidth > video.videoHeight ? 2 : 1;
+                    }
+                    return 0;
                 })()
             """.trimIndent()) { result ->
-                if (videoOwner === web) {
-                    setPlaying(result == "1" || result == "2")
-                    if (result == "2" && savedOrientation == null && !activity.isInPictureInPictureMode) {
-                        savedOrientation = activity.requestedOrientation
-                        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    }
-                    checkVideo(web, 1500)
+                if (monitor !== this) return@evaluateJavascript
+                setPlaying(result == "1" || result == "2")
+                if (result == "2" && savedOrientation == null && !activity.isInPictureInPictureMode) {
+                    savedOrientation = activity.requestedOrientation
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 }
+                if (monitor === this) web.postDelayed(this, 1500)
             }
-        }, delay)
+        }
     }
 
     fun leaveFullscreen() {
         videoOwner = null
+        watchVideo()
         setPlaying(false)
         savedOrientation?.let { activity.requestedOrientation = it }
         savedOrientation = null
@@ -123,6 +145,5 @@ internal class PageActions(private val activity: Activity) {
 
     fun reset(web: WebView) {
         if (backgroundWeb === web) backgroundWeb = null
-        if (videoOwner === web) leaveFullscreen()
     }
 }

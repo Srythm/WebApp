@@ -116,7 +116,7 @@ class WebAppActivity : ComponentActivity() {
         cookies = manager
         root = FrameLayout(this)
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
-        fullscreen = FullscreenSession(window, root)
+        fullscreen = FullscreenSession(window, root, actions)
         configureBrowser(view, app, scripts, manager)
         configureWindow(root, app)
         setContentView(root)
@@ -135,6 +135,7 @@ class WebAppActivity : ComponentActivity() {
             notifications.reset()
             uploads.cancel(view)
             sites.cancel(view)
+            fullscreen?.reset(view)
             actions.reset(view)
             clearRetry()
             if (view === popup) popupOrigin?.text = "正在加载…"
@@ -235,6 +236,7 @@ class WebAppActivity : ComponentActivity() {
     }
 
     private fun release(web: WebView) {
+        fullscreen?.reset(web)
         actions.reset(web)
         sites.cancel(web)
         uploads.cancel(web)
@@ -273,12 +275,10 @@ class WebAppActivity : ComponentActivity() {
                 return
             }
             fullscreen?.show(web, view, callback)
-            actions.onFullscreen(web)
         }
 
         override fun onHideCustomView() {
-            actions.leaveFullscreen()
-            fullscreen?.hide()
+            fullscreen?.hide(web)
         }
     }
 
@@ -353,6 +353,16 @@ class WebAppActivity : ComponentActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        fullscreen?.setVisible(true)
+    }
+
+    override fun onStop() {
+        fullscreen?.setVisible(false)
+        super.onStop()
+    }
+
     override fun onPause() {
         popup?.let(actions::pause)
         webView?.let(actions::pause)
@@ -367,6 +377,7 @@ class WebAppActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        fullscreen?.setVisible(false)
         fullscreen?.exit()
         fullscreen = null
         closePopup()

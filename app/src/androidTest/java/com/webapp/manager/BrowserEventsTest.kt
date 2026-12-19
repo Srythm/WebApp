@@ -261,6 +261,103 @@ class BrowserEventsTest {
         assertNull(link?.component)
     }
 
+    private fun hasScreenRequest(activity: Activity): Boolean {
+        val root = activity.window.decorView as ViewGroup
+        return root.descendants.any { it.keepScreenOn && it.isShown } ||
+            activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+    }
+
+    private fun assertScreenRequest(label: String, expected: Boolean) {
+        for (attempt in 1..30) {
+            var actual = false
+            host.onActivity { actual = hasScreenRequest(it) }
+            if (actual == expected) return
+            Thread.sleep(100)
+        }
+        fail("Screen request at $label should be $expected")
+    }
+
+    @Test fun rapidFullscreenSessionsRespectExistingRequests() = page(false, "") {
+        host.onActivity { activity ->
+            val chrome = requireNotNull(web.webChromeClient)
+            val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            activity.window.addFlags(flag)
+            try {
+                repeat(4) {
+                    val surface = android.widget.FrameLayout(activity)
+                    chrome.onShowCustomView(surface) { chrome.onHideCustomView() }
+                    activity.onBackPressedDispatcher.onBackPressed()
+                    assertNull(surface.parent)
+                    assertTrue(activity.window.attributes.flags and flag != 0)
+                }
+            } finally {
+                activity.window.clearFlags(flag)
+            }
+            val surface = android.widget.FrameLayout(activity)
+            val player = android.view.View(activity).apply { keepScreenOn = true }
+            surface.addView(player)
+            chrome.onShowCustomView(surface) { chrome.onHideCustomView() }
+            chrome.onHideCustomView()
+            assertTrue(hasScreenRequest(activity))
+            player.keepScreenOn = false
+        }
+        assertScreenRequest("detached player released", false)
+    }
+
+    // Generate a local WebM clip so the test exercises a real decoder without relying on a website.
+    @Test fun fullscreenPlayback() = page(false, """
+        const canvas=document.createElement('canvas');
+        canvas.width=240; canvas.height=320;
+        const ctx=canvas.getContext('2d');
+        const stream=canvas.captureStream(15);
+        const rec=new MediaRecorder(stream, {mimeType:'video/webm;codecs=vp8'});
+        const clip=document.createElement('video');
+        clip.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none';
+        clip.loop=true; clip.muted=true; document.body.appendChild(clip);
+        rec.ondataavailable=e=>{ clip.src=URL.createObjectURL(e.data); };
+        rec.start();
+        let frame=0;
+        const tick=setInterval(()=>{
+          ctx.fillStyle='hsl('+(frame*20)+',70%,50%)'; ctx.fillRect(0,0,240,320);
+          if (++frame==20) { clearInterval(tick); rec.stop(); }
+        },70);
+        document.querySelector('button').onclick=()=>{
+          if (clip.paused) clip.play();
+          else document.documentElement.requestFullscreen();
+        };
+    """) {
+        waitFor("clip.readyState>=2")
+        click()
+        waitFor("!clip.paused && clip.currentTime>0")
+        assertScreenRequest("inline", true)
+        click()
+        waitFor("!!document.fullscreenElement && !clip.paused")
+        Thread.sleep(500)
+        assertScreenRequest("playing", true)
+        js("clip.pause()")
+        waitFor("clip.paused")
+        assertScreenRequest("paused", false)
+        js("clip.play();void 0")
+        waitFor("!clip.paused")
+        assertScreenRequest("resumed", true)
+        js("document.exitFullscreen();void 0")
+        waitFor("!document.fullscreenElement")
+        Thread.sleep(500)
+        assertScreenRequest("inlineAgain", true)
+        js("clip.pause()")
+        assertScreenRequest("pausedAgain", false)
+        js("clip.play();void 0")
+        assertScreenRequest("restarted", true)
+        click()
+        waitFor("!!document.fullscreenElement")
+        js("clip.loop=false;void 0")
+        waitFor("clip.ended")
+        assertScreenRequest("ended", false)
+        js("document.exitFullscreen();void 0")
+        waitFor("!document.fullscreenElement")
+        assertScreenRequest("exit", false)
+    }
+
     @Test fun fullscreenAndBack() = verifyFullscreen(false)
     @Test fun fullscreenAndBackFromImmersive() = verifyFullscreen(true)
 
@@ -276,7 +373,7 @@ class BrowserEventsTest {
             host.onActivity {
                 val insets = requireNotNull(ViewCompat.getRootWindowInsets(web))
                 assertFalse(insets.isVisible(WindowInsetsCompat.Type.statusBars()))
-                assertTrue(it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
+                assertFalse(hasScreenRequest(it))
             }
             if (i == 0) host.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             else js("document.exitFullscreen();void 0")
@@ -286,7 +383,7 @@ class BrowserEventsTest {
                 val insets = requireNotNull(ViewCompat.getRootWindowInsets(web))
                 assertTrue(insets.isVisible(WindowInsetsCompat.Type.statusBars()))
                 assertEquals(if (immersive) 0 else insets.getInsets(WindowInsetsCompat.Type.statusBars()).top, web.top)
-                assertEquals(0, it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                assertFalse(hasScreenRequest(it))
             }
         }
         assertEquals("[true,false,true,false]", js("events"))
